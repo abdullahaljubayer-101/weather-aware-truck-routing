@@ -147,3 +147,36 @@ def overlap_ratio(line: Sequence[LonLat], other: Sequence[LonLat], tolerance_mi:
     grid = _VertexGrid(densify(other, 0.1))
     hits = sum(1 for s in samples if grid.near(s, tolerance_mi))
     return hits / len(samples)
+
+
+def simplify(coords: Sequence[LonLat], tolerance_deg: float) -> list[LonLat]:
+    """Ramer-Douglas-Peucker line simplification (iterative), tolerance in degrees.
+
+    Used only to shrink geometry sent to the browser; all maths runs on the full line.
+    """
+    n = len(coords)
+    if n <= 2:
+        return list(coords)
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        first, last = stack.pop()
+        (x1, y1), (x2, y2) = coords[first], coords[last]
+        dx, dy = x2 - x1, y2 - y1
+        seg_len_sq = dx * dx + dy * dy
+        max_dist_sq, index = 0.0, -1
+        for i in range(first + 1, last):
+            px, py = coords[i]
+            if seg_len_sq == 0:
+                dist_sq = (px - x1) ** 2 + (py - y1) ** 2
+            else:
+                t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / seg_len_sq))
+                dist_sq = (px - x1 - t * dx) ** 2 + (py - y1 - t * dy) ** 2
+            if dist_sq > max_dist_sq:
+                max_dist_sq, index = dist_sq, i
+        if index != -1 and max_dist_sq > tolerance_deg * tolerance_deg:
+            keep[index] = True
+            stack.append((first, index))
+            stack.append((index, last))
+    return [c for c, k in zip(coords, keep, strict=True) if k]

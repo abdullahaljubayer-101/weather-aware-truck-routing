@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from rest_framework import serializers
 
 from planner.services.checkpoints import ALLOWED_SPACINGS_MI
+from planner.services.geo import haversine_mi
+from planner.services.routing import SAME_PLACE_MI
 from planner.services.timezones import is_valid_zone
 
 if TYPE_CHECKING:  # dev-only stubs package; annotations are not evaluated at runtime
@@ -69,8 +71,19 @@ class PlanRequestSerializer(serializers.Serializer[dict[str, Any]]):
     origin = PlaceSerializer()
     destination = PlaceSerializer()
     departure_time = AwareDateTimeField()
-    load_weight_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
-    checkpoint_spacing_mi = serializers.ChoiceField(choices=list(ALLOWED_SPACINGS_MI))
+    load_weight_lb = serializers.FloatField(
+        min_value=0,
+        max_value=MAX_LOAD_LB,
+        error_messages={
+            "invalid": "Use a number of pounds, e.g. 45000.",
+            "min_value": f"Use 0 to {MAX_LOAD_LB:,} lb.",
+            "max_value": f"Use 0 to {MAX_LOAD_LB:,} lb.",
+            "max_string_length": "Use a number of pounds, e.g. 45000.",
+        },
+    )
+    checkpoint_spacing_mi = serializers.ChoiceField(
+        choices=list(ALLOWED_SPACINGS_MI), error_messages={"invalid_choice": "Use 10, 25 or 50 miles."}
+    )
     # US federal hours of service: 30 min break after 8 h driving, 10 h off after 11 h (DECISIONS.md 3.5).
     rest_breaks = serializers.BooleanField(required=False, default=True)
     # Display only: the zone the app shows trip times in (the origin's, from /api/timezone).
@@ -93,8 +106,23 @@ class PlanRequestSerializer(serializers.Serializer[dict[str, Any]]):
             raise serializers.ValidationError("Unknown time zone. Use an IANA name such as America/Chicago.")
         return value
 
+    def validate_load_weight_lb(self, value: float) -> float:
+        # FloatField also takes "45000" and true (= 1.0); the API contract is a JSON number.
+        raw = self.initial_data.get("load_weight_lb")
+        if isinstance(raw, bool) or not isinstance(raw, int | float):
+            raise serializers.ValidationError("Use a number of pounds, e.g. 45000.")
+        return value
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        o, d = attrs["origin"], attrs["destination"]
+        if haversine_mi((o["lon"], o["lat"]), (d["lon"], d["lat"])) < SAME_PLACE_MI:
+            raise serializers.ValidationError(
+                {"destination": "Choose a destination different from the starting place."}
+            )
+        return attrs
+
     def validate_checkpoint_spacing_mi(self, value: Any) -> int:
         # ChoiceField accepts "25" as well as 25; the API contract is a number.
         if isinstance(value, bool) or not isinstance(self.initial_data.get("checkpoint_spacing_mi"), int):
-            raise serializers.ValidationError("Use a number: 10, 25 or 50.")
+            raise serializers.ValidationError("Use 10, 25 or 50 miles.")
         return int(value)

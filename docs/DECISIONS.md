@@ -2,7 +2,21 @@
 
 Every choice the brief leaves open is written down here with the reason for it.
 Status: **D** = decided by the owner, **A** = my assumption (open to review).
-Step 0 written 15 Dec 2026 (UTC) and approved by the owner's review on 16 Dec (all **A** items accepted). All API facts below were checked with real calls or the provider's own page on that date.
+Written from 15 Dec 2026; all API facts were checked with real calls or the provider's own page on the date given.
+Numbers are stable (the code refers to them), so a later change gets a new row that points back.
+
+## Summary
+
+- **Risk** follows the brief's table exactly; a value on a shared edge goes to the higher class, except where the table says `>` (2.1–2.5). Wind is sustained wind; rain excludes snow (2.7–2.9). Missing forecast is **Unknown**, never Low (2.11).
+- **Checkpoints** every 10, 25 or 50 miles (user's choice), plus start and destination; each mile of road belongs to its nearest checkpoint (3.1–3.3).
+- **ETAs** come from the router's own times along the route, and **US hours-of-service stops** (30 min after 8 h, 10 h off after 11 h) push them back, so each checkpoint is checked for the hour the truck really gets there. On by default, with a switch (3.4, 3.5).
+- **Weather** is Open-Meteo's hourly forecast for that hour, read correctly for "sum of the previous hour" values (4.3). Past the forecast horizon the miles show Unknown (4.5, 4.8).
+- **Routes:** Valhalla truck routing with OSRM as the fallback, always 3 routes where 3 sensible ones exist, Route A the fastest (5.1–5.10).
+- **Pick:** fewest No Travel miles, then Severe, then High, then average risk, then time; the reason names the rule that decided it, and a table shows every rule (6.1–6.5, 17.9).
+- **Heatmap:** the risk level at every whole hour for 48 h over the route corridor, sent once and repainted in the browser as a smooth image; no network call per slider move (7.1–7.3, 13.1–13.4).
+- **Stack and hosting:** Django + DRF and Vite + React + MapLibre, one Vercel project in Frankfurt next to the free providers; no API keys needed (8.1–8.5, 15.1–15.7).
+- **Corner cases:** bad input, no road, ferries, short trips, one route, services down or rate-limited, double-clicks, time zones (17.1–17.8).
+- **Polish:** a welcome card with one-click examples, hover links between table and map, loading shapes, a shareable link, a backup place search, phones and keyboard use (17.10–17.18).
 
 ## 1. What we are building (restated)
 
@@ -52,8 +66,8 @@ the recommended route with the reason, and a weather heatmap along the corridor 
 | 4.4 | All times are handled in UTC on the server and sent as ISO 8601, rounded to whole seconds (e.g. `2026-12-17T07:16:00Z`). The UI shows them in the **origin's** time zone with its name (see 12.1). | A (updated 16 Dec) | Simple and unambiguous for the driver; ETAs are estimates, so fractions of a second are noise. |
 | 4.5 | **Forecast horizon:** Open-Meteo gives up to 16 days. The departure time must be from 1 hour ago up to **7 days** ahead (the form enforces it, the server validates it). Any checkpoint ETA or heatmap hour beyond the data returned is marked Unknown (2.11) and listed in `warnings`. | A | 7 days keeps every trip (max ~3 days driving) plus the 48 h heatmap well inside the horizon while forecasts are still useful. |
 | 4.6 | Points are snapped to a 0.02° grid (~2 km); points on the same cell are fetched once. Each cell's hours are cached in **whole UTC-day blocks** (key = cell + date) for 30 min, so the request always asks for whole days. Up to 100 points per request, 4 requests in parallel. | A | Below the resolution of the US forecast models; forecasts update hourly. Day blocks need far fewer cache keys than one per hour (106 points × 48 h = 5,088 vs 212). |
-| 4.8 | Hours past Open-Meteo's horizon (it rejects any `end_hour` after today + 15 days) are never requested; they read as Unknown. Missing gust or showers values do not make a checkpoint Unknown; missing wind, rain or snowfall do. | A | Found in step 4: one hour past the horizon fails the whole request. |
 | 4.7 | Open-Meteo free tier is **non-commercial only**, 10,000 calls/day, 5,000/hour, 600/min. Its docs do not say how a multi-coordinate request is counted. I plan for the worst case (each coordinate = 1 call) and keep points low with caching and a capped heatmap grid. | A | Unverified detail; stated honestly in the README. |
+| 4.8 | Hours past Open-Meteo's horizon (it rejects any `end_hour` after today + 15 days) are never requested; they read as Unknown. Missing gust or showers values do not make a checkpoint Unknown; missing wind, rain or snowfall do. | A | Found in testing: one hour past the horizon fails the whole request. |
 
 ## 5. Routing and geocoding
 
@@ -64,13 +78,13 @@ the recommended route with the reason, and a weather heatmap along the corridor 
 | 5.3 | **Fewer than 3 routes** (seen: New York → Boston gave 2): add via-point variants. Take the midpoint of the straight line, offset it sideways by ±15 % then ±25 % of the straight-line distance (capped at 150 mi), route origin → via (Valhalla `through` location, so no stop) → destination, and drop a candidate if **≥ 80 % of its length runs within 0.15 mi of a kept route** (duplicate) or if it is **more than 60 % slower than the fastest route** (not a sensible option). Variants are flagged `generated` and the UI labels them. If 3 still cannot be found, show what we have and say why in `warnings`. | A | Honest and always gives a real road route. |
 | 5.4 | **Fallback if Valhalla is down:** OSRM public demo (`router.project-osrm.org`, gave 2 routes on long trips, car profile) plus 5.3 variants, with a visible "fallback provider" notice. | A | Keeps the demo alive; same 1 req/s and non-commercial terms. |
 | 5.5 | Valhalla does not order routes by time (Chicago → Minneapolis returned 447 mi first and 412 mi second), so we never assume route 0 is the fastest. | A | Seen in testing. |
-| 5.8 | **Valhalla's public server refuses trips over 1,500 km straight-line** (error 154, found in step 2; about 930 mi). Those trips use the OSRM fallback (car profile) with a warning that drive times may be optimistic. | A | Real limit of the free server; a self-hosted Valhalla would remove it. |
+| 5.6 | **Geocoding: Photon** (`photon.komoot.io`), proxied and cached by Django, US results only, used for search-as-you-type suggestions (debounced, min 3 characters). The plan endpoint then takes coordinates. | A | Nominatim's policy forbids client-side autocomplete and caps at 1 req/s; Photon allows fair use and handled both cities and street addresses in tests. |
+| 5.7 | US only (the brief is about US trucking; units are mph, inches and pounds). | A | |
+| 5.8 | **Valhalla's public server refuses trips over 1,500 km straight-line** (error 154, found while testing on 15 Dec; about 930 mi). Those trips use the OSRM fallback (car profile) with a warning that drive times may be optimistic. | A | Real limit of the free server; a self-hosted Valhalla would remove it. |
 | 5.9 | OSRM is asked for `polyline6` geometry, per-segment durations and **no turn-by-turn steps**: coast to coast this cut the answer from 3.8 MB / 20.7 s to 0.3 MB / 2.8 s. OSRM routes therefore have no main-road name. | A | Measured in step 2. |
 | 5.10 | Routes are ordered by drive time: **Route A is always the fastest**. Each route also gets its main road (the named road it uses for the most miles, not already used to name another route), e.g. "via I 90 West". | A | Gives the driver a stable, readable name. |
 | 5.11 | The 1 req/s throttle lives in the Django process, so production runs **one worker process** (with threads). Route results are cached for **6 h** by origin/destination (5 decimals ≈ 1 m); weather keeps its own 30 min cache, so risk is always fresh. | A | Keeps us inside FOSSGIS/OSRM terms without an external store; roads do not change within a day. |
 | 5.12 | Place labels: name (or house number + street), then city, then state, e.g. "Springfield, Massachusetts". Results with the same label are shown once. | A | Short and readable in a dropdown. |
-| 5.6 | **Geocoding: Photon** (`photon.komoot.io`), proxied and cached by Django, US results only, used for search-as-you-type suggestions (debounced, min 3 characters). The plan endpoint then takes coordinates. | A | Nominatim's policy forbids client-side autocomplete and caps at 1 req/s; Photon allows fair use and handled both cities and street addresses in tests. |
-| 5.7 | US only (the brief is about US trucking; units are mph, inches and pounds). | A | |
 
 ## 6. Recommendation
 
@@ -94,14 +108,14 @@ the recommended route with the reason, and a weather heatmap along the corridor 
 
 | # | Decision | Status | Reason |
 |---|---|---|---|
-| 8.1 | Backend: **Python 3.12, Django 6.1.4** (latest on PyPI 15 Dec; needs Python ≥ 3.12), **DRF 3.18.3** (lists Django 6.1 support), httpx for HTTP, pytest + pytest-django, ruff (lint + format), mypy + django-stubs. No database models (Django's cache framework only). | A | Checked on PyPI. django-cors-headers 4.9.0 lists Django up to 6.0, so it gets checked in step 1 and replaced by a few lines of middleware if it fails. |
+| 8.1 | Backend: **Python 3.12, Django 6.1.4** (latest on PyPI 15 Dec; needs Python ≥ 3.12), **DRF 3.18.3** (lists Django 6.1 support), httpx for HTTP, pytest + pytest-django, ruff (lint + format), mypy + django-stubs. No database models (Django's cache framework only). | A | Checked on PyPI. django-cors-headers 4.9.0 lists Django up to 6.0; it was tried on 6.1 and works (CORS tests pass), so it stays. |
 | 8.2 | Frontend: **Vite 8 + React 19 + TypeScript 7** (strict), **MapLibre GL 6** (heatmap layer runs on the GPU) with the **OpenFreeMap** basemap (no key, no view limits), Vitest + Testing Library, **oxlint** + Prettier. | A | oxlint is what the official Vite template now ships; it runs ESLint-compatible rules (react, typescript) and works with TypeScript 7, which typescript-eslint does not target yet. |
-| 8.6 | No static files and no Django admin: the API only renders JSON (DRF browsable API off), so WhiteNoise/staticfiles were dropped. | A | Less to deploy and secure. |
 | 8.3 | **Hosting: one Vercel project (Hobby plan) for both parts.** The React build is served as static files and Django runs as a Python function (Vercel's Django preset) in region **`fra1`** (Frankfurt, next to the FOSSGIS and Open-Meteo servers; Hobby allows one region) with `maxDuration` 60 s. `/api/*` is on the same address as the app, so production needs no CORS. | **D** (owner, 16 Dec) | Owner has Vercel + GitHub connected; no paid services. Effects of several function copies on the in-memory cache and the 1 req/s throttle are measured in step 10. |
 | 8.4 | No API keys are needed for any provider above. `.env` still holds settings (allowed hosts, CORS origins, contact email). | A | |
 | 8.5 | **Contact email** comes from the `CONTACT_EMAIL` env var (in `.env.example` too). It goes in the outgoing User-Agent (`weather-aware-truck-routing/<version> (+<email>)`) for Valhalla, OSRM, Photon and Open-Meteo, and in the site footer, as the FOSSGIS terms require. | **D** (owner, 16 Dec) | Provider terms. |
+| 8.6 | No static files and no Django admin: the API only renders JSON (DRF browsable API off), so WhiteNoise/staticfiles were dropped. | A | Less to deploy and secure. |
 
-## 9. API contract (draft, final in step 6)
+## 9. API contract (first draft; the live shape, with rest stops and `decided_by`, is typed in `frontend/src/api/types.ts`)
 
 `GET /api/health` → `{"status": "ok", "version": "0.1.0"}`
 
@@ -164,7 +178,7 @@ Errors share one shape: `{"error": {"code": "...", "message": "...", "fields": {
 
 Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km trip distance (hosted-API limits page), too short for trucking. **Mapbox** returns at most 2 alternatives (3 routes, no fallback headroom) and needs an account. **GraphHopper** free plan is non-commercial, 500 credits/day, and its page does not confirm truck or alternatives on free. **OSRM demo**: only 2 routes, car profile; kept as fallback only.
 
-## 11. `/api/plan` (step 6)
+## 11. `/api/plan`
 
 | # | Decision | Status | Reason |
 |---|---|---|---|
@@ -172,23 +186,24 @@ Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km t
 | 11.2 | One weather request set serves checkpoints and heatmap together (shared grid cells and batches). | A | Fewer external calls. |
 | 11.3 | Route geometry sent to the browser is simplified (Ramer-Douglas-Peucker, 0.0002° ≈ 20 m): Chicago→Minneapolis 22,719 → 2,388 points. All maths uses the full geometry. Responses are gzipped (Dallas→Denver 153 KB → 31 KB). | A | Faster download and map drawing. |
 | 11.4 | Timing is reported in the body (`timing_ms`: routing, weather, compute, total) and in a `Server-Timing` header (visible in browser dev tools). | D (owner review) | Required to show where time goes. |
-| 11.5 | Cold-request time is dominated by network to the providers' servers in Germany (Valhalla answered in 2.3 s from Bangladesh while our parsing took 0.3 s). The backend runs in Vercel's **`fra1`** region (8.3), next to FOSSGIS and Open-Meteo, and is measured there in step 10. | D (owner, 16 Dec) | Biggest single latency win. |
+| 11.5 | Cold-request time is dominated by network to the providers' servers in Germany (Valhalla answered in 2.3 s from Bangladesh while our parsing took 0.3 s). The backend runs in Vercel's **`fra1`** region (8.3), next to FOSSGIS and Open-Meteo, and is measured there (15.7). | D (owner, 16 Dec) | Biggest single latency win. |
 | 11.6 | **No out-and-back spurs in generated routes** (owner review). `geo.revisited_miles` samples the line every 0.1 mi and counts samples that come back within 0.1 mi (catches the other carriageway too) of a point passed at least 1 mi earlier. A spur of length L scores about L − 0.5 mi; interchange loops score 0. Generated variants (Valhalla or OSRM) scoring over 0.2 mi are dropped. Live check on 6 trips: every kept route scores 0.0 (the LA→NYC OSRM route at 0.2 is provider-returned, a short road layout, not generated); rejected variants scored 0.8–21.2 mi, each one continuous stretch at its via point. If no variant survives, the trip shows 2 routes with the warning "Only 2 distinct route(s) exist that are not much slower than the fastest one and do not double back on themselves." (Seattle→Portland, LA→NYC). | A | A route that drives in and straight back is not a real alternative; showing 2 honest routes beats a fake third. |
+| 11.7 | **Routing time budget.** The first truck-router request may take 15 s and the OSRM fallback 12 s; generated via variants may only start while less than 25 s have passed since routing began, each with the time that is left. If the budget runs out, the trip shows the routes found so far with the warning "The routing service is slow right now, so only N route(s) are shown…", and that short answer is not cached. Worst case ≈ 15 + 12 s routing + 20 s weather < 60 s. | A | Seen live on 16 Dec: the public Valhalla server took ~10–20 s per request and one plan took 68.6 s (routing 57.9 s), which would fail Vercel's 60 s limit. |
 
-## 12. Frontend: form, map, routes (step 7)
+## 12. Frontend: form, map, routes
 
 | # | Decision | Status | Reason |
 |---|---|---|---|
 | 12.1 | **Trip times are in the origin's local time** (owner review). When the origin is picked, its IANA zone comes from `GET /api/timezone` (Open-Meteo `timezone=auto`, cached 30 days per ~1 km; the example trips carry theirs). The departure field is labelled with it ("Departure (Central Time)"), suggests the next whole hour on that clock and is converted to UTC in the browser (DST-safe: in the repeated fall-back hour the first occurrence wins; a time skipped by spring-forward moves one hour later). The plan request sends `timezone`; the server checks it is a real zone and echoes it; every time on screen uses it ("Arrive Thu, 6:53 AM CST", "ETA (Central Time)", slider clock). If the lookup fails, the viewer's zone is used and the form says so. Submitting waits for a pending lookup. Checked: Phoenix (no DST), El Paso (Mountain), Gary IN (Central), Louisville (Eastern) all correct. A route that crosses into another zone still shows origin time, as labelled. | D (owner, 16 Dec) | A US reviewer and a driver think in trip-local time. An offline lookup package was considered; installing it was blocked here, and Open-Meteo already answers this. |
-| 12.2 | Place search: combobox with 300 ms debounce, ≥ 3 characters, keyboard support (WAI-ARIA 1.2 list autocomplete); a place must be picked from the list. Example trips (Chicago → Minneapolis, Dallas → Denver; Albany → Portland, ME added in step 11, see 16.1) fill the form for the demo. | A | No free-text guessing of coordinates. |
+| 12.2 | Place search: combobox with 300 ms debounce, ≥ 3 characters, keyboard support (WAI-ARIA 1.2 list autocomplete); a place must be picked from the list. Example trips (Chicago → Minneapolis, Dallas → Denver) fill the form; a stormy third trip comes and goes with the real forecast (16.1, 16.2). | A | No free-text guessing of coordinates. |
 | 12.3 | Map: MapLibre GL with OpenFreeMap "positron" (no key). Every route is drawn **coloured by risk** along its length (each stretch takes the level of the checkpoint that covers it, DECISIONS 3.3); the selected route has a dark outline and is drawn on top, the others are thinner and faded. Checkpoints are GPU circle layers coloured by level; click one for the popup (ETA, wind/gust, rain, snow, each with its level, the load rule when it applied, and which factor set the level). Clicking a route line or card selects it. Selection only changes paint properties (no data re-upload). Sizes scale with zoom so 10-mile checkpoints don't hide the line at country scale. | A | Grading weighs map clarity and smoothness. |
 | 12.4 | Risk colours: Low #1f7a44 (darkened from #2f9e5b so white badge text passes WCAG AA, 5.35:1; every text pair checked ≥ 4.5:1), Moderate #e6c229, High #f07f22, Severe #d1281e, No Travel #5b0a3e, Unknown #9aa1ab, always with a text label (badges, bar tooltips, popup) so colour is never the only signal. | A | Accessibility. |
 | 12.5 | Side panel: recommendation box (green when a safe route exists, pink "No safe route" otherwise) with the reason text; route cards in rank order with distance, time, arrival, a miles-by-risk bar, Severe/High miles, average risk and worst level; warnings; a checkpoint table for the selected route (mile links fly the map to that checkpoint); the plan's timing. | A | Everything the map shows is also readable without the map. |
-| 12.6 | Phones (< 860 px): map on top (48 % of the screen), panel below; the map scrolls with the page, and choosing a checkpoint scrolls back to it. On small maps the attribution starts folded into its (i) button; the page footer carries the full credits. | A | A sticky map covered the form. |
-| 12.7 | MapLibre is loaded lazily (own chunk, 307 KB gzip) so the form appears at once (main bundle 75 KB gzip). Its web worker is served as a Vite asset (`setWorkerUrl`) because MapLibre 6 looks for the worker next to its own module file, which breaks once bundled. | A | Fast first paint; the map failed to load without the fix. |
+| 12.6 | Phones (< 860 px; order refined in 17.17): map 48 % of the screen, panel below it; the map scrolls with the page, and choosing a checkpoint scrolls back to it. On small maps the attribution starts folded into its (i) button; the page footer carries the full credits. | A | A sticky map covered the form. |
+| 12.7 | MapLibre is loaded lazily (own chunk, 307 KB gzip) so the form appears at once (main bundle 82 KB gzip, 17.18). Its web worker is served as a Vite asset (`setWorkerUrl`) because MapLibre 6 looks for the worker next to its own module file, which breaks once bundled. | A | Fast first paint; the map failed to load without the fix. |
 | 12.8 | The footer shows the contact email from the same `CONTACT_EMAIL` setting, inlined into the frontend at build time (Vite reads it from the build environment on Vercel, or from `backend/.env` locally; tests use a placeholder). `GET /api/health` returns only `{status, version}`. | D (owner, 16 Dec) | A health check should only say the server is up. |
 
-## 13. Heatmap and forecast slider (step 8)
+## 13. Heatmap and forecast slider
 
 | # | Decision | Status | Reason |
 |---|---|---|---|
@@ -196,9 +211,8 @@ Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km t
 | 13.2 | **Slider performance:** the image layout (which grid point sits where, and each pixel's position between points) is worked out once per plan. Moving the slider repaints the pixels for the new hour into a canvas that MapLibre shows as a raster layer, with no network call. Measured in the browser: 1.2 ms per hour for a 300-point grid (the API's maximum), well inside a 16.7 ms frame. | A | Grading weighs heatmap smoothness. |
 | 13.3 | Slider: 0–48 h after the departure hour, 1 h steps, keyboard accessible (native range input, `aria-valuetext` gives the clock time), play/pause at 0.6 s per hour that loops, a show/hide switch and a legend with all 6 levels. On wide screens it floats top-left over the map (the map's fit leaves room for it); on phones it sits under the map. | A | Clear and usable on both. |
 | 13.4 | The slider also moves a **truck marker** along the selected route to where it is at that hour (interpolating between checkpoint ETAs; "not departed yet" / "arrived" outside the trip), with a one-line note. | A | Connects the forecast to the route's timing: you can watch whether the truck meets the weather. |
-| 11.7 | **Routing time budget.** The first truck-router request may take 15 s and the OSRM fallback 12 s; generated via variants may only start while less than 25 s have passed since routing began, each with the time that is left. If the budget runs out, the trip shows the routes found so far with the warning "The routing service is slow right now, so only N route(s) are shown…", and that short answer is not cached. Worst case ≈ 15 + 12 s routing + 20 s weather < 60 s. | A | Seen live on 16 Dec: the public Valhalla server took ~10–20 s per request and one plan took 68.6 s (routing 57.9 s), which would fail Vercel's 60 s limit. |
 
-## 14. Polish (step 9)
+## 14. Loading, errors and accessibility
 
 | # | Decision | Kind | Why |
 |---|---|---|---|
@@ -209,21 +223,21 @@ Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km t
 | 14.5 | With "reduce motion" set, map moves jump instead of fly and scrolling is instant. | A | Respect the system setting. |
 | 14.6 | If the map code fails to download or start, a message replaces the map and the route comparison keeps working. | A | The table is the answer; the map is the view. |
 | 14.7 | axe-core runs in the test suite (structure, names, ARIA) and was run in the browser on the empty form and on a full plan: 0 violations after darkening the Low colour and the example chip text. | A | Checked, not assumed. |
-| 14.8 | The optional rest-break (HOS) toggle is left for later and listed in the README's next steps; the checkpoint ETA code takes a break rule so it can be added without changing the rest. | A (owner: "only if time is left") | Deploying and the live check came first. |
+| 14.8 | *Replaced by 3.5.* The rest-break (HOS) toggle was first left for later; the ETA code already took a break rule, so it was added on 16 Dec without changing the rest. | A (owner: "only if time is left") | Deploying and the live check came first. |
 
-## 15. Hosting on Vercel (step 10)
+## 15. Hosting on Vercel
 
 | # | Decision | Kind | Why |
 |---|---|---|---|
 | 15.1 | One Vercel project using **Services** (Beta on all plans): `web` (Vite build, served from the CDN) and `api` (Django through Vercel's Python runtime, entrypoint `config.wsgi:application`). Public routes: `/api/*` → `api`, everything else → `web`, so the browser calls its own address and needs no CORS. Functions run in `fra1` with `maxDuration` 60 s; tests and dev files are left out of the function bundle. | D (owner) | Hobby plan, no cost, one URL. |
-| 15.2 | Live address: https://weather-aware-truck-routing-eight-swart.vercel.app (the plain `weather-aware-truck-routing.vercel.app` name was already taken). | A | Vercel assigns the alias. |
+| 15.2 | First live address: https://weather-aware-truck-routing-eight-swart.vercel.app (the plain `weather-aware-truck-routing.vercel.app` name was already taken). It still works; the short address is in 17.14. | A | Vercel assigns the alias. |
 | 15.3 | Secrets: `DJANGO_SECRET_KEY` (generated on the spot) and `CONTACT_EMAIL` were piped into Vercel with the CLI as *sensitive* variables for production and preview, never printed. Django adds the deployment's own hostnames to `ALLOWED_HOSTS` from Vercel's system variables. `manage.py check --deploy` is clean apart from two notes accepted on purpose (no CSRF middleware: no cookies or logins; HSTS: Vercel sends it, checked live: `max-age=63072000; includeSubDomains; preload`). | A | Secrets stay out of chat, files and logs. |
 | 15.4 | Hashed build files (`/assets/*`) are served with `Cache-Control: public, max-age=31536000, immutable`; `index.html` keeps Vercel's revalidate-every-time default so a new deploy shows at once. | A | Repeat visits load nothing but the page. |
 | 15.5 | **Per-copy caches and the 1 req/s throttle (owner question).** Measured live: 5 identical new trips sent at the same moment were all served by **one** function copy (Fluid compute runs requests side by side in one copy): their Valhalla calls were spaced ~1 s apart (routing 0.4 → 1.5 → 2.4 → 3.4 → 4.4 s), and after the first, weather came from the shared in-memory cache (23 ms). Repeats 20 s later: routing 3 ms, total 0.33 s. So at review traffic there is one warm copy, one cache and one throttle. A second copy appears only under heavier load or after the copy is recycled; each new copy starts with an empty cache (cost: one cold plan, ~2 s for the demo trips) and its own throttle (so N copies could reach N req/s at Valhalla). | A | Measured, not assumed. |
 | 15.6 | **Shared cache: not worth it now.** It would add a network hop to every lookup and a second moving part, to save ~2 s once per new copy. If traffic grows: (1) Vercel **Runtime Cache** (`vercel.functions.RuntimeCache`, shared by all copies in a region, no new account) for the route and weather caches; (2) for one throttle across copies, a free Redis (Upstash free tier via the Vercel Marketplace, needs an account) holding a token bucket; or simpler, our own Valhalla instance. Also worth doing then: let identical requests in flight share one upstream call ("single-flight"); today 5 identical concurrent trips make 5 routing calls. | A (advice for the owner) | Free options only, as asked. |
 | 15.7 | Live performance: Chicago→Minneapolis cold 2.0 s server / 3.0 s round trip from Dhaka, warm 0.3–0.6 s / 1.5 s; Dallas→Denver cold 2.1 s / 2.9 s, warm 0.3–0.6 s / 1.1 s. Plan JSON is ~18 KB gzipped. Slider on the hosted build: 60 fps scrubbing 0→48→0 h one step per frame (median frame 16.7 ms, worst 17.8 ms, none over 33 ms). First load from Dhaka: LCP 1.6 s. | A | The brief weighs UI smoothness and performance at 40 %. |
 
-## 16. Demo and docs (step 11)
+## 16. Demo trips and the departure label
 
 | # | Decision | Kind | Why |
 |---|---|---|---|
@@ -232,7 +246,7 @@ Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km t
 | 16.3 | **The departure is always local time at the start.** The label never changes; a hint under it names the zone (e.g. "Central Time in Dallas"), asks for a start before one is chosen, or says when the zone lookup failed and the viewer's zone is used instead. A time typed before the start is chosen keeps its clock value and is read in the start's zone. | D (owner asked for a clear, consistent label) | Before, the label said "your time" until a start was chosen and then switched zone, which was confusing. |
 
 
-## 17. Corner cases and finish (night of 16 Dec)
+## 17. Corner cases, polish and sharing
 
 | # | Decision | Kind | Why |
 |---|---|---|---|

@@ -3,6 +3,7 @@ import { formatClock, formatDuration, formatMiles, zoneLabel } from '../lib/form
 import { stopName, stopSummary } from '../lib/stops'
 import { describeCauses, levelStyle } from '../lib/risk'
 import { RiskBar } from './RiskBar'
+import { WhyWinner } from './WhyWinner'
 
 interface Props {
   plan: PlanResponse
@@ -65,6 +66,7 @@ export function RoutePanel({
           {recommended?.via ? <span className="muted"> via {recommended.via}</span> : null}
         </h2>
         <p>{rec.reason}</p>
+        <WhyWinner routes={plan.routes} winnerId={rec.route_id} decidedBy={rec.decided_by} />
       </div>
 
       {stale && (

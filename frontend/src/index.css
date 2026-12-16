@@ -348,6 +348,89 @@ input {
   font-size: 1.1rem;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* "How the pick was made": one row per ranking rule, the deciding row stands out. */
+.why {
+  width: 100%;
+  margin-top: 0.6rem;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.why caption {
+  caption-side: bottom;
+  text-align: left;
+  padding-top: 0.35rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.why th,
+.why td {
+  padding: 0.2rem 0.4rem;
+  white-space: nowrap;
+  text-align: right;
+  border-bottom: 1px solid rgb(15 23 42 / 0.06);
+}
+
+.why th[scope='row'],
+.why thead th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+
+.why thead th {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.why .winner {
+  color: #065f46;
+  font-weight: 700;
+}
+
+.why tr.tied {
+  color: var(--muted);
+}
+
+.why tr.unused {
+  color: #94a3b8;
+}
+
+.why tr.unused .winner {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.why tr.decider {
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 600;
+}
+
+.why .why-note {
+  width: 1%;
+  white-space: nowrap;
+  font-size: 0.72rem;
+}
+
+.why tr.decider .why-note {
+  color: var(--accent);
+}
+
+.recommendation.unsafe .why .winner {
+  color: #831843;
+}
+
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.06em;

@@ -62,6 +62,7 @@ export function makePlan(over: Partial<PlanResponse> = {}): PlanResponse {
       ranking: ['r2', 'r1'],
       reason: 'Fewest Severe miles: 0 mi vs 8 mi on Route A.',
       safe_route_exists: true,
+      decided_by: 'severe',
     },
     routes: [
       makeRoute('r1', 'Route A', {

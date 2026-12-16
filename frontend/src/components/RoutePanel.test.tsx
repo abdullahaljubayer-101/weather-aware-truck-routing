@@ -39,7 +39,13 @@ function longPlan() {
   })
   return makePlan({
     routes: [route],
-    recommendation: { route_id: 'r1', ranking: ['r1'], reason: 'Only route.', safe_route_exists: true },
+    recommendation: {
+      route_id: 'r1',
+      ranking: ['r1'],
+      reason: 'Only route.',
+      safe_route_exists: true,
+      decided_by: 'only_route',
+    },
   })
 }
 

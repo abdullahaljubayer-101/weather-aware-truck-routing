@@ -48,6 +48,8 @@ export interface Stop {
   duration_s: number
 }
 
+export type DecidedBy = 'no_travel' | 'severe' | 'high' | 'avg_risk' | 'time' | 'tie' | 'only_route'
+
 export interface RouteSummary {
   miles_by_level: Record<LevelKey, number>
   avg_risk: number | null
@@ -101,7 +103,14 @@ export interface PlanResponse {
   load_weight_lb: number
   checkpoint_spacing_mi: number
   rest_breaks: boolean
-  recommendation: { route_id: string; ranking: string[]; reason: string; safe_route_exists: boolean }
+  recommendation: {
+    route_id: string
+    ranking: string[]
+    reason: string
+    safe_route_exists: boolean
+    /** The ranking step that separated the winner from the runner-up. */
+    decided_by: DecidedBy
+  }
   routes: PlannedRoute[]
   heatmap: Heatmap
   warnings: string[]

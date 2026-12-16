@@ -77,6 +77,7 @@ describe('App', () => {
             ranking: ['r1', 'r2'],
             reason: 'No route is safe at this departure time: every route crosses No Travel conditions.',
             safe_route_exists: false,
+            decided_by: 'no_travel',
           },
           warnings: [
             'The router returned 2 distinct route(s); 1 more was generated through a nearby via point.',

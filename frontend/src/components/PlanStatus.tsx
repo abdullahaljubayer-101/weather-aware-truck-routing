@@ -9,20 +9,43 @@ export function PlanLoading({ startedAt, onCancel }: { startedAt: number; onCanc
   }, [])
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
   return (
-    <div className="loading" role="status">
-      <span className="spinner" aria-hidden="true" />
-      <p>
-        Finding routes and checking the forecast at each checkpoint…
-        {seconds >= 5 && (
-          <span className="muted small">
-            {' '}
-            {seconds} s. The free routing and weather services can take up to half a minute.
-          </span>
-        )}
-      </p>
-      <button type="button" className="link-button" onClick={onCancel}>
-        Cancel
-      </button>
+    <>
+      <div className="loading" role="status">
+        <span className="spinner" aria-hidden="true" />
+        <p>
+          Finding routes and checking the forecast at each checkpoint…
+          {seconds >= 5 && (
+            <span className="muted small">
+              {' '}
+              {seconds} s. The free routing and weather services can take up to half a minute.
+            </span>
+          )}
+        </p>
+        <button type="button" className="link-button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <PlanSkeleton />
+    </>
+  )
+}
+
+/** Grey shapes where the recommendation and the three route cards will appear. */
+function PlanSkeleton() {
+  return (
+    <div className="skeleton" aria-hidden="true" data-testid="plan-skeleton">
+      <div className="sk-block sk-rec">
+        <span className="sk-line w30" />
+        <span className="sk-line w60 tall" />
+        <span className="sk-line w90" />
+      </div>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="sk-block">
+          <span className="sk-line w50" />
+          <span className="sk-line w80" />
+          <span className="sk-line w100 bar" />
+        </div>
+      ))}
     </div>
   )
 }

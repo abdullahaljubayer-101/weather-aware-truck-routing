@@ -161,7 +161,9 @@ describe('App', () => {
     render(<App />)
     await planExample()
     expect(screen.getByText(/Finding routes/)).toBeInTheDocument()
+    expect(screen.getByTestId('plan-skeleton')).toHaveAttribute('aria-hidden', 'true') // shapes, not content
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('plan-skeleton')).toBeNull()
     expect(signal?.aborted).toBe(true)
     expect(screen.queryByText(/Finding routes/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Plan routes' })).toBeEnabled()

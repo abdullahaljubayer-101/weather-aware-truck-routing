@@ -6,6 +6,7 @@ import {
   NavigationControl,
   Popup,
   setWorkerUrl,
+  type CanvasSource,
   type GeoJSONSource,
   type MapLayerMouseEvent,
 } from 'maplibre-gl'
@@ -16,7 +17,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 import type { Checkpoint, PlanResponse, PlannedRoute, Stop } from '../api/types'
 import { riskSegments } from '../lib/geometry'
-import { heatColorExpression, heatmapFeatures, heatOpacityExpression } from '../lib/heatmap'
+import { heatRaster, paintHeat, type Corners, type HeatRaster } from '../lib/heatmap'
 import { checkpointPopup, stopPopup } from '../lib/popup'
 import { stopName } from '../lib/stops'
 import { prefersReducedMotion } from '../lib/motion'
@@ -86,22 +87,28 @@ function buildData(plan: PlanResponse) {
   return { segments: fc(segments), lines: fc(lines), points: fc(points), labels: fc(labels) }
 }
 
-function addLayers(map: MapLibreMap) {
-  for (const id of ['heatmap', 'route-lines', 'route-segments', 'checkpoints', 'route-labels']) {
+// Placeholder corners until a plan arrives (the canvas is empty then).
+const NOWHERE: Corners = [
+  [-1, 1],
+  [1, 1],
+  [1, -1],
+  [-1, -1],
+]
+
+function addLayers(map: MapLibreMap, heatCanvas: HTMLCanvasElement) {
+  for (const id of ['route-lines', 'route-segments', 'checkpoints', 'route-labels']) {
     map.addSource(id, { type: 'geojson', data: empty })
   }
-  // Heatmap under the basemap's place labels so town names stay readable.
+  // The heatmap is one smooth image drawn on a canvas (lib/heatmap.ts). It sits under the
+  // basemap's place labels so town names stay readable.
+  map.addSource('heatmap', { type: 'canvas', canvas: heatCanvas, coordinates: NOWHERE, animate: false })
   const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id
   map.addLayer(
     {
       id: 'heatmap',
-      type: 'fill',
+      type: 'raster',
       source: 'heatmap',
-      paint: {
-        'fill-color': heatColorExpression(0) as never,
-        'fill-opacity': heatOpacityExpression(0) as never,
-        'fill-antialias': false,
-      },
+      paint: { 'raster-resampling': 'linear', 'raster-fade-duration': 0 },
     },
     firstLabel,
   )
@@ -173,6 +180,31 @@ function applySelection(map: MapLibreMap, selectedId: string) {
   map.setLayoutProperty('checkpoints', 'circle-sort-key', pick(1, 0) as never)
 }
 
+/**
+ * Paint the heatmap for `hour` and hand the canvas to the map. A canvas source with
+ * `animate: false` uploads its pixels only while "playing", so play for one frame, then pause.
+ */
+function drawHeat(
+  map: MapLibreMap,
+  canvas: HTMLCanvasElement,
+  raster: HeatRaster | null,
+  plan: PlanResponse | null,
+  hour: number,
+) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  if (raster && plan) {
+    const image = ctx.createImageData(raster.width, raster.height)
+    paintHeat(raster, plan.heatmap, Math.min(hour, plan.heatmap.hours - 1), image.data)
+    ctx.putImageData(image, 0, 0)
+  } else {
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+  }
+  const source = map.getSource('heatmap') as CanvasSource
+  source.play()
+  map.once('render', () => source.pause())
+}
+
 function webglAvailable(): boolean {
   try {
     const canvas = document.createElement('canvas')
@@ -189,7 +221,10 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
   const markersRef = useRef<Marker[]>([])
   const truckRef = useRef<Marker | null>(null)
   const stopMarkersRef = useRef<Marker[]>([])
+  const heatCanvas = useRef<HTMLCanvasElement | null>(null)
+  const heatRef = useRef<HeatRaster | null>(null)
   const planRef = useRef(plan)
+  const hourRef = useRef(hour)
   const onSelectRef = useRef(onSelectRoute)
   const [ready, setReady] = useState(false)
   const [mapError] = useState(() =>
@@ -238,8 +273,9 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
         customAttribution: 'Routing: FOSSGIS Valhalla / OSRM · Weather: Open-Meteo.com',
       }),
     )
+    heatCanvas.current ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
     map.on('load', () => {
-      addLayers(map)
+      addLayers(map, heatCanvas.current!)
       setReady(true)
       // When the map is short (phone and tablet layout, where it sits above the form) or narrow,
       // start with the attribution folded into its (i) button so it does not cover the route;
@@ -289,7 +325,13 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     ;(map.getSource('route-segments') as GeoJSONSource).setData(data.segments)
     ;(map.getSource('checkpoints') as GeoJSONSource).setData(data.points)
     ;(map.getSource('route-labels') as GeoJSONSource).setData(data.labels)
-    ;(map.getSource('heatmap') as GeoJSONSource).setData(plan ? heatmapFeatures(plan.heatmap) : empty)
+    const raster = plan ? heatRaster(plan.heatmap) : null
+    heatRef.current = raster
+    const canvas = heatCanvas.current!
+    canvas.width = raster?.width ?? 1
+    canvas.height = raster?.height ?? 1
+    ;(map.getSource('heatmap') as CanvasSource).setCoordinates(raster?.corners ?? NOWHERE)
+    drawHeat(map, canvas, raster, plan, hourRef.current)
     if (!plan) return
     const first = plan.routes[0]!.geometry.coordinates
     const start = first[0]!
@@ -335,12 +377,12 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     })
   }, [plan, selectedId, ready])
 
-  // Slider: swap which hourly property the fill reads. No data is re-uploaded.
+  // Slider: repaint the heatmap image for the new hour (a few ms; the layout is reused).
   useEffect(() => {
+    hourRef.current = hour
     const map = mapRef.current
     if (!map || !ready) return
-    map.setPaintProperty('heatmap', 'fill-color', heatColorExpression(hour) as never)
-    map.setPaintProperty('heatmap', 'fill-opacity', heatOpacityExpression(hour) as never)
+    drawHeat(map, heatCanvas.current!, heatRef.current, planRef.current, hour)
   }, [hour, ready])
 
   useEffect(() => {

@@ -69,6 +69,14 @@ describe('trip time zone', () => {
     )
   })
 
+  it('labels each ETA with the offset in force at that moment across a DST change', () => {
+    // Overnight trip through the spring-forward night (14 Mar 2027, 2:00 AM CST → 3:00 AM CDT).
+    expect(formatClock('2027-03-14T07:30:00Z', 'America/Chicago')).toBe('Sun, 1:30 AM CST')
+    expect(formatClock('2027-03-14T08:30:00Z', 'America/Chicago')).toBe('Sun, 3:30 AM CDT')
+    // Arizona keeps standard time all year.
+    expect(formatClock('2027-03-14T08:30:00Z', 'America/Phoenix')).toBe('Sun, 1:30 AM MST')
+  })
+
   it('rejects empty or malformed picker values', () => {
     expect(fromZonedInputValue('', 'America/Chicago')).toBeNull()
     expect(fromZonedInputValue('2026-12-16', 'America/Chicago')).toBeNull()

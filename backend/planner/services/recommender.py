@@ -67,7 +67,7 @@ class Candidate:
     route_id: str
     label: str
     summary: RiskSummary
-    duration_s: float
+    travel_s: float  # departure to arrival, rest stops included
 
 
 def rank_key(c: Candidate) -> tuple[float, float, float, float, int]:
@@ -77,7 +77,7 @@ def rank_key(c: Candidate) -> tuple[float, float, float, float, int]:
         round(c.summary.severe_mi, 1),
         round(c.summary.high_mi, 1),
         avg,
-        round(c.duration_s / 60),
+        round(c.travel_s / 60),
     )
 
 
@@ -124,8 +124,8 @@ def _reason(best: Candidate, runner_up: Candidate) -> str:
         )
     if b[4] != r[4]:
         return (
-            f"Weather risk is equal, so the shortest travel time wins: {format_duration(best.duration_s)} "
-            f"vs {format_duration(runner_up.duration_s)} on {other}."
+            f"Weather risk is equal, so the shortest travel time wins: {format_duration(best.travel_s)} "
+            f"vs {format_duration(runner_up.travel_s)} on {other}."
         )
     return f"Ties with {other} on every criterion; listed first."
 

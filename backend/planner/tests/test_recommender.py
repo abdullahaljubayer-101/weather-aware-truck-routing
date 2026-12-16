@@ -14,7 +14,7 @@ L, M, H, S, N = RiskLevel.LOW, RiskLevel.MODERATE, RiskLevel.HIGH, RiskLevel.SEV
 
 def cand(route_id: str, segments: list[tuple[float, RiskLevel | None]], hours: float = 5.0) -> Candidate:
     label = f"Route {route_id.upper()}"
-    return Candidate(route_id=route_id, label=label, summary=summarize(segments), duration_s=hours * 3600)
+    return Candidate(route_id=route_id, label=label, summary=summarize(segments), travel_s=hours * 3600)
 
 
 # --------------------------------------------------------------------------- summaries

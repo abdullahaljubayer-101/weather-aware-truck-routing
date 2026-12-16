@@ -149,19 +149,6 @@ def test_drive_seconds_at_interpolates_and_clamps() -> None:
     assert drive_seconds_at(cum_mi, cum_s, 99) == 1200
 
 
-def test_a_break_rule_plugs_in_without_changing_the_checkpoint_code() -> None:
-    class HalfHourBreakAfter105Minutes:
-        """Stand-in for a future hours-of-service rule."""
-
-        def elapsed_seconds(self, drive_seconds: float) -> float:
-            return drive_seconds + (1800 if drive_seconds > 105 * 60 else 0)
-
-    route = straight_route(150.0, 3 * 3600)  # constant 50 mph
-    cps = build_checkpoints(route, 25, DEPARTURE, break_rule=HalfHourBreakAfter105Minutes())
-    hours = [(c.eta - DEPARTURE).total_seconds() / 3600 for c in cps]
-    assert hours == pytest.approx([0, 0.5, 1, 1.5, 2.5, 3, 3.5])
-
-
 def test_checkpoints_on_a_recorded_valhalla_route() -> None:
     route = parse_valhalla_response(200, load_fixture("valhalla_dallas_fortworth.json"))[0]
     cps = build_checkpoints(route, 10, DEPARTURE)

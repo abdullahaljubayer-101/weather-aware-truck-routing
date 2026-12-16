@@ -10,7 +10,14 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
-from planner.services.checkpoints import NO_BREAKS, BreakRule, Checkpoint, build_checkpoints
+from planner.services.checkpoints import (
+    NO_BREAKS,
+    BreakRule,
+    Checkpoint,
+    PlacedStop,
+    build_checkpoints,
+    place_stops,
+)
 from planner.services.geo import Point
 from planner.services.heatmap import corridor_grid
 from planner.services.recommender import Candidate, Recommendation, RiskSummary, recommend, summarize
@@ -43,8 +50,14 @@ class RouteResult:
     route: RouteOption
     arrival: datetime
     checkpoints: list[CheckpointResult]
+    stops: list[PlacedStop]  # rest stops under the trip's break rule (none for continuous driving)
     summary: RiskSummary
     rank: int
+
+    @property
+    def travel_s(self) -> float:
+        """Departure to arrival: driving plus stops."""
+        return (self.arrival - self.checkpoints[0].checkpoint.eta).total_seconds()
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +127,9 @@ def plan_trip(req: TripRequest, *, now: datetime | None = None) -> TripPlan:
             results.append(CheckpointResult(cp, conditions, assess(conditions, req.load_lb)))
         per_route[route.id] = results
         summary = summarize([(r.checkpoint.covered_mi, r.assessment.level) for r in results])
-        candidates.append(Candidate(route.id, route.label, summary, route.duration_s))
+        # Time tie-break uses door-to-door time, so rest stops count (equal to drive time without them).
+        travel_s = (results[-1].checkpoint.eta - req.departure).total_seconds()
+        candidates.append(Candidate(route.id, route.label, summary, travel_s))
     recommendation = recommend(candidates)
     rank = {route_id: i + 1 for i, route_id in enumerate(recommendation.ranking)}
 
@@ -123,6 +138,7 @@ def plan_trip(req: TripRequest, *, now: datetime | None = None) -> TripPlan:
             route=route,
             arrival=per_route[route.id][-1].checkpoint.eta,
             checkpoints=per_route[route.id],
+            stops=place_stops(route, req.departure, req.break_rule),
             summary=cand.summary,
             rank=rank[route.id],
         )

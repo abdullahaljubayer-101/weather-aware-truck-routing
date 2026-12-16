@@ -5,8 +5,8 @@ belongs to its nearest checkpoint (DECISIONS.md 3.3), so a checkpoint covers fro
 to the previous one to halfway on to the next; the covered miles add up to the route length.
 
 ETAs come from the route's drive-time profile (driving seconds at each geometry vertex).
-A `BreakRule` turns driving time into elapsed time; the default adds no breaks
-(DECISIONS.md 3.5), and an hours-of-service rule can be plugged in without touching this code.
+A `BreakRule` turns driving time into elapsed time and lists the stops it adds. `NO_BREAKS`
+is continuous driving; `hos.HOURS_OF_SERVICE` adds federal rest stops (DECISIONS.md 3.5).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from planner.services.geo import interpolate_along
+from planner.services.hos import Stop, StopKind
 from planner.services.routing import RouteOption
 
 ALLOWED_SPACINGS_MI = (10, 25, 50)
@@ -26,9 +27,11 @@ MERGE_WITH_DESTINATION_MI = 1.0
 
 
 class BreakRule(Protocol):
-    """Maps driving seconds since departure to elapsed seconds since departure."""
+    """Maps driving seconds since departure to elapsed seconds, and lists the stops on the way."""
 
     def elapsed_seconds(self, drive_seconds: float) -> float: ...
+
+    def stops(self, total_drive_s: float) -> list[Stop]: ...
 
 
 class NoBreaks:
@@ -36,6 +39,9 @@ class NoBreaks:
 
     def elapsed_seconds(self, drive_seconds: float) -> float:
         return drive_seconds
+
+    def stops(self, total_drive_s: float) -> list[Stop]:
+        return []
 
 
 NO_BREAKS = NoBreaks()
@@ -54,6 +60,22 @@ class Checkpoint:
     @property
     def covered_mi(self) -> float:
         return self.covers_to_mi - self.covers_from_mi
+
+
+@dataclass(frozen=True, slots=True)
+class PlacedStop:
+    """A rest stop on a route: where the truck parks and when."""
+
+    kind: StopKind
+    mile: float
+    lat: float
+    lon: float
+    start: datetime  # UTC
+    end: datetime  # UTC
+
+    @property
+    def duration_s(self) -> float:
+        return (self.end - self.start).total_seconds()
 
 
 def checkpoint_miles(total_mi: float, spacing_mi: float) -> list[float]:
@@ -84,6 +106,41 @@ def drive_seconds_at(cum_mi: Sequence[float], cum_s: Sequence[float], mile: floa
     span = cum_mi[i + 1] - cum_mi[i]
     t = 0.0 if span == 0 else (mile - cum_mi[i]) / span
     return cum_s[i] + (cum_s[i + 1] - cum_s[i]) * t
+
+
+def mile_at_drive_seconds(cum_mi: Sequence[float], cum_s: Sequence[float], seconds: float) -> float:
+    """Inverse of `drive_seconds_at`: how far the truck has driven after `seconds` of driving."""
+    if seconds <= cum_s[0]:
+        return cum_mi[0]
+    if seconds >= cum_s[-1]:
+        return cum_mi[-1]
+    i = bisect_right(cum_s, seconds) - 1
+    span = cum_s[i + 1] - cum_s[i]
+    t = 0.0 if span == 0 else (seconds - cum_s[i]) / span
+    return cum_mi[i] + (cum_mi[i + 1] - cum_mi[i]) * t
+
+
+def place_stops(
+    route: RouteOption, departure: datetime, break_rule: BreakRule = NO_BREAKS
+) -> list[PlacedStop]:
+    """Where and when the truck stops on `route` under `break_rule`."""
+    out: list[PlacedStop] = []
+    for stop in break_rule.stops(route.duration_s):
+        mile = mile_at_drive_seconds(route.cum_mi, route.cum_s, stop.drive_s)
+        lon, lat = interpolate_along(route.coordinates, route.cum_mi, mile)
+        # The truck arrives at the stop after this stop's own driving time and every earlier stop.
+        start = departure + timedelta(seconds=break_rule.elapsed_seconds(stop.drive_s))
+        out.append(
+            PlacedStop(
+                kind=stop.kind,
+                mile=mile,
+                lat=lat,
+                lon=lon,
+                start=start,
+                end=start + timedelta(seconds=stop.duration_s),
+            )
+        )
+    return out
 
 
 def build_checkpoints(

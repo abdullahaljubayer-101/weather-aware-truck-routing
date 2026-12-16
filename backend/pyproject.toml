@@ -10,6 +10,8 @@ extend-exclude = [".venv"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "DJ", "PT", "C4", "RET"]
+# The brief's ranges ("25–34 mph", "≥ 55") are quoted as written in docstrings and comments.
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S106"]

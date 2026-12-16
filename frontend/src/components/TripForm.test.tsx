@@ -69,7 +69,7 @@ describe('TripForm time zone', () => {
     const onSubmit = vi.fn()
     render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
     fireEvent.click(screen.getByRole('button', { name: 'Dallas → Denver' }))
-    expect(screen.getByText('(Central Time)')).toBeInTheDocument()
+    expect(screen.getByText('Central Time in Dallas')).toBeInTheDocument()
     // The suggested departure is the next whole hour on Dallas clocks (10:00 UTC = 4:00 AM CST).
     expect(screen.getByLabelText(/Departure/)).toHaveValue('2026-12-16T05:00')
     fireEvent.change(screen.getByLabelText(/Departure/), { target: { value: '2026-12-17T08:00' } })
@@ -100,7 +100,7 @@ describe('TripForm time zone', () => {
     fireEvent.change(from, { target: { value: 'Phoenix' } })
     await act(() => vi.advanceTimersByTimeAsync(350))
     fireEvent.keyDown(from, { key: 'Enter' })
-    expect(screen.getByText(/finding the starting place/)).toBeInTheDocument()
+    expect(screen.getByText(/Finding the start's time zone/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
     await act(() => vi.advanceTimersByTimeAsync(10))
@@ -112,7 +112,7 @@ describe('TripForm time zone', () => {
       timezone: 'America/Phoenix',
       origin: { label: 'Phoenix, Arizona' },
     })
-    expect(screen.getByText('(Mountain Standard Time)')).toBeInTheDocument() // Arizona: no DST
+    expect(screen.getByText('Mountain Standard Time in Phoenix')).toBeInTheDocument() // Arizona: no DST
   })
 
   it("falls back to the viewer's zone, and says so, when the lookup fails", async () => {
@@ -132,8 +132,7 @@ describe('TripForm time zone', () => {
     await act(() => vi.advanceTimersByTimeAsync(350))
     fireEvent.keyDown(from, { key: 'Enter' })
     await act(() => vi.advanceTimersByTimeAsync(10))
-    expect(screen.getByText(/Could not get the starting place/)).toBeInTheDocument()
-    expect(screen.getByText(/\(your time, /)).toBeInTheDocument()
+    expect(screen.getByText(/Couldn't find the start's time zone, so yours \(.+\) is used\./)).toBeInTheDocument()
   })
 
   it('refuses a trip that starts and ends in the same place', async () => {
@@ -157,23 +156,32 @@ describe('TripForm time zone', () => {
   })
 })
 
-describe('example trips', () => {
-  it('offers the New England trip and reads its departure in Eastern Time', () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-16T14:30:00Z'))
+describe('departure label', () => {
+  it('always means local time at the start, and asks for a start before naming a zone', () => {
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={vi.fn()} />)
+    const input = screen.getByLabelText(/Departure/)
+    expect(screen.getByText('(local time at the start)')).toBeInTheDocument()
+    expect(input).toHaveAccessibleDescription('Choose a starting place to set the time zone.')
+    fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+    expect(screen.getByText('(local time at the start)')).toBeInTheDocument()
+    expect(input).toHaveAccessibleDescription('Central Time in Chicago')
+    expect(screen.queryByText(/your time/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the typed clock time and reads it in the start zone chosen afterwards', () => {
     const onSubmit = vi.fn()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'))
     render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Albany → Portland, ME' }))
-    expect(screen.getByRole('combobox', { name: 'From' })).toHaveValue('Albany, New York')
-    expect(screen.getByRole('combobox', { name: 'To' })).toHaveValue('Portland, Maine')
-    expect(screen.getByText('(Eastern Time)')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText(/Departure/), { target: { value: '2026-12-16T12:00' } })
+    fireEvent.change(screen.getByLabelText(/Departure/), { target: { value: '2026-12-17T08:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Dallas → Denver' }))
+    expect(screen.getByLabelText(/Departure/)).toHaveValue('2026-12-17T08:00')
     fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
-    return waitFor(() =>
-      expect(onSubmit.mock.calls[0]![0]).toMatchObject({
-        departure_time: '2026-12-16T17:00:00.000Z', // 12:00 PM EST
-        timezone: 'America/New_York',
-      }),
-    )
+    return waitFor(() => expect(onSubmit.mock.calls[0]![0].departure_time).toBe('2026-12-17T14:00:00.000Z'))
+  })
+
+  it('offers only the two everyday example trips', () => {
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: /Albany/ })).not.toBeInTheDocument()
   })
 })

@@ -116,12 +116,14 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
     if (request) onSubmit(request)
   }
 
-  const zoneText =
-    zone.source === 'looking-up'
-      ? "finding the starting place's time zone…"
-      : zone.source === 'origin'
-        ? zoneLabel(zone.name)
-        : `your time, ${zoneLabel(zone.name)}`
+  // The departure is always read as local time at the start. Until a start is chosen there is no zone to name.
+  const zoneHint = !origin
+    ? 'Choose a starting place to set the time zone.'
+    : zone.source === 'looking-up'
+      ? "Finding the start's time zone…"
+      : zone.source === 'fallback'
+        ? `Couldn't find the start's time zone, so yours (${zoneLabel(zone.name)}) is used.`
+        : `${zoneLabel(zone.name)} in ${origin.label.split(',')[0]}`
 
   const err = (k: keyof FieldErrors) => errors[k] ?? serverErrors[k]
 
@@ -160,7 +162,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
       />
       <div className="field">
         <label htmlFor="departure">
-          Departure <span className="muted">({zoneText})</span>
+          Departure <span className="muted">(local time at the start)</span>
         </label>
         <input
           id="departure"
@@ -170,15 +172,15 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
           max={maxDeparture}
           step={900}
           aria-invalid={err('departure_time') ? true : undefined}
-          aria-describedby={err('departure_time') ? 'departure-error' : undefined}
+          aria-describedby={err('departure_time') ? 'departure-zone departure-error' : 'departure-zone'}
           onChange={(e) => {
             setDeparture(e.target.value)
             setDepartureEdited(true)
           }}
         />
-        {zone.source === 'fallback' && (
-          <p className="field-hint">Could not get the starting place&apos;s time zone, so times use yours.</p>
-        )}
+        <p id="departure-zone" className={zone.source === 'fallback' ? 'field-hint warn' : 'field-hint'}>
+          {zoneHint}
+        </p>
         {err('departure_time') && (
           <p id="departure-error" className="field-error">
             {err('departure_time')}

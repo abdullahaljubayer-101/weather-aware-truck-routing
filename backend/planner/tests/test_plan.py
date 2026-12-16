@@ -1,5 +1,6 @@
 """End-to-end tests of POST /api/plan with both providers mocked."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -8,6 +9,7 @@ import pytest
 import respx
 from django.test import Client
 
+from planner.api.presenters import iso
 from planner.tests.helpers import line, valhalla_response, valhalla_trip
 
 VALHALLA_URL = "https://valhalla1.openstreetmap.de/route"
@@ -292,3 +294,25 @@ def test_plan_rejects_an_unknown_time_zone(client: Client) -> None:
     response = post(client, body(timezone="Central"))
     assert response.status_code == 400
     assert "timezone" in response.json()["error"]["fields"]
+
+
+@pytest.mark.parametrize(
+    ("moment", "expected"),
+    [
+        (datetime(2026, 12, 17, 7, 15, 59, 523000, tzinfo=UTC), "2026-12-17T07:16:00Z"),
+        (datetime(2026, 12, 17, 7, 15, 59, 499999, tzinfo=UTC), "2026-12-17T07:15:59Z"),
+        (datetime(2026, 12, 17, 7, 15, tzinfo=UTC), "2026-12-17T07:15:00Z"),
+    ],
+)
+def test_times_are_rounded_to_whole_seconds(moment: datetime, expected: str) -> None:
+    assert iso(moment) == expected
+
+
+@respx.mock
+def test_no_time_in_a_plan_has_fractions_of_a_second(client: Client) -> None:
+    mock_providers()
+    data = post(client, body()).json()
+    times = [data["departure_time"], data["heatmap"]["start_time"]]
+    for route in data["routes"]:
+        times += [route["arrival_time"], *(cp["eta"] for cp in route["checkpoints"])]
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t) for t in times), times

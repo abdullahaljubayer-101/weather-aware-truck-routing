@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from planner.services.geo import simplify
@@ -19,7 +19,9 @@ ATTRIBUTION = [
 
 
 def iso(t: datetime) -> str:
-    return t.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    """UTC time to the nearest whole second, e.g. "2026-12-17T07:16:00Z" (ETAs are estimates)."""
+    rounded = (t + timedelta(microseconds=500_000)).replace(microsecond=0)
+    return rounded.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _level(level: RiskLevel | None) -> str:

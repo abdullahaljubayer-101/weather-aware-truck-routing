@@ -47,6 +47,19 @@ describe('TripForm', () => {
     expect(request.checkpoint_spacing_mi).toBe(10)
     expect(request.departure_time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:00:00\.000Z$/)
     expect(new Date(request.departure_time).getTime()).toBeGreaterThan(Date.now())
+    expect(request.rest_breaks).toBe(true) // US hours of service on by default
+  })
+
+  it('lets the user switch rest breaks off (team drivers)', () => {
+    const onSubmit = vi.fn()
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+    const toggle = screen.getByRole('checkbox', { name: 'Driver rest breaks' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/30 min break after 8 h of driving, 10 h off after 11 h/)
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
+    expect(onSubmit.mock.calls[0]![0].rest_breaks).toBe(false)
   })
 
   it('shows server-side field errors', () => {

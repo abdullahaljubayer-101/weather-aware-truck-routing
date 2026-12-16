@@ -37,6 +37,17 @@ export interface Checkpoint {
   causes: Cause[]
 }
 
+/** A rest stop under US hours of service: a 30 min break or a 10 h rest. */
+export interface Stop {
+  kind: 'break' | 'rest'
+  mile: number
+  lat: number
+  lon: number
+  start: string
+  end: string
+  duration_s: number
+}
+
 export interface RouteSummary {
   miles_by_level: Record<LevelKey, number>
   avg_risk: number | null
@@ -50,12 +61,16 @@ export interface PlannedRoute {
   provider: 'valhalla' | 'osrm'
   generated: boolean
   distance_mi: number
+  /** Driving time only. */
   duration_s: number
+  /** Departure to arrival: driving plus rest stops. */
+  travel_time_s: number
   arrival_time: string
   rank: number
   geometry: { type: 'LineString'; coordinates: [number, number][] }
   summary: RouteSummary
   checkpoints: Checkpoint[]
+  stops: Stop[]
 }
 
 export interface Heatmap {
@@ -74,6 +89,8 @@ export interface PlanRequest {
   departure_time: string
   load_weight_lb: number
   checkpoint_spacing_mi: 10 | 25 | 50
+  /** Add US hours-of-service rest stops to the ETAs. */
+  rest_breaks: boolean
   /** Zone the trip's times are shown in: the origin's. */
   timezone: string
 }
@@ -83,6 +100,7 @@ export interface PlanResponse {
   timezone: string
   load_weight_lb: number
   checkpoint_spacing_mi: number
+  rest_breaks: boolean
   recommendation: { route_id: string; ranking: string[]; reason: string; safe_route_exists: boolean }
   routes: PlannedRoute[]
   heatmap: Heatmap

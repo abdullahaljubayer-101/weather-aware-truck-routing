@@ -37,6 +37,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
   const [departureEdited, setDepartureEdited] = useState(false)
   const [load, setLoad] = useState('45000')
   const [spacing, setSpacing] = useState<Spacing>(25)
+  const [restBreaks, setRestBreaks] = useState(true)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [mountedAt] = useState(() => Date.now())
   const lookup = useRef<{ controller: AbortController; done: Promise<string> } | null>(null)
@@ -102,6 +103,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
         departure_time: when.toISOString(),
         load_weight_lb: loadLb,
         checkpoint_spacing_mi: spacing,
+        rest_breaks: restBreaks,
         timezone: zoneName,
       },
     }
@@ -225,6 +227,21 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
             ))}
           </div>
         </fieldset>
+      </div>
+      <div className="field toggle-field">
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={restBreaks}
+            aria-describedby="rest-hint"
+            onChange={(e) => setRestBreaks(e.target.checked)}
+          />
+          <span>Driver rest breaks</span>
+        </label>
+        <p id="rest-hint" className="field-hint">
+          US hours of service: 30 min break after 8 h of driving, 10 h off after 11 h. Turn off for team
+          drivers.
+        </p>
       </div>
       <button type="submit" className="primary" disabled={busy}>
         {busy ? 'Planning…' : 'Plan routes'}

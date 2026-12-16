@@ -44,7 +44,9 @@ export function makeRoute(id: string, label: string, over: Partial<PlannedRoute>
     },
     summary: { miles_by_level: { ...ZERO, low: 20 }, avg_risk: 0, worst_level: 'low' },
     checkpoints: [makeCheckpoint(0, 0, 'low'), makeCheckpoint(1, 10, 'low'), makeCheckpoint(2, 20, 'low')],
+    stops: [],
     ...over,
+    travel_time_s: over.travel_time_s ?? over.duration_s ?? 1800,
   }
 }
 
@@ -54,6 +56,7 @@ export function makePlan(over: Partial<PlanResponse> = {}): PlanResponse {
     timezone: 'America/Chicago',
     load_weight_lb: 45000,
     checkpoint_spacing_mi: 10,
+    rest_breaks: true,
     recommendation: {
       route_id: 'r2',
       ranking: ['r2', 'r1'],

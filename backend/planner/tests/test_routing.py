@@ -299,3 +299,25 @@ def test_host_throttle_spaces_requests() -> None:
     for _ in range(3):
         throttle.wait()
     assert time.monotonic() - start >= 0.1  # 3 calls → at least 2 gaps
+
+
+@respx.mock
+def test_variants_with_an_out_and_back_spur_are_rejected() -> None:
+    from planner.tests.helpers import line as make_line
+
+    mid = STRAIGHT[20]
+    spur_out = make_line(mid, (mid[0], mid[1] + 0.1), n=40)
+    spur_back = [(x + 0.0005, y) for x, y in reversed(spur_out)]
+    spur_route = STRAIGHT[:21] + spur_out[1:] + spur_back[1:] + STRAIGHT[21:]
+
+    respx.post(VALHALLA_URL).mock(
+        side_effect=lambda request: httpx.Response(
+            200,
+            json=valhalla_response(valhalla_trip(STRAIGHT, 2000), valhalla_trip(NORTH, 2200))
+            if len(json.loads(request.content)["locations"]) == 2
+            else valhalla_response(valhalla_trip(spur_route, 2300)),
+        )
+    )
+    result = plan_routes(DALLAS, FORT_WORTH)
+    assert len(result.routes) == 2
+    assert not any(r.generated for r in result.routes)

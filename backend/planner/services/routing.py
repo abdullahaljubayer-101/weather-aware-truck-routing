@@ -32,6 +32,7 @@ from planner.services.geo import (
     haversine_mi,
     offset_point,
     overlap_ratio,
+    revisited_miles,
 )
 from planner.services.http import HostThrottle, build_client, request_json
 
@@ -41,6 +42,10 @@ TARGET_ROUTES = 3
 TRUCK_TOP_SPEED_KPH = 105  # ≈ 65 mph, a typical US truck governor setting (DECISIONS.md 3.6)
 DUPLICATE_OVERLAP = 0.8  # a route sharing ≥ 80 % of its length with a kept one is a duplicate
 MAX_VARIANT_DURATION_RATIO = 1.6  # drop generated variants more than 60 % slower than the fastest route
+# Drop generated variants that drive in to the via point and straight back out (an out-and-back spur).
+# With a 1 mi gap, a spur of length L shows about L - 0.5 revisited miles, so 0.2 rejects any spur
+# longer than ~0.7 mi while ignoring interchange loops.
+MAX_VARIANT_REVISITED_MI = 0.2
 # Sideways offsets for via points, as a share of the straight-line trip length (left, right, wider).
 VARIANT_OFFSETS = (0.15, -0.15, 0.25, -0.25)
 MAX_VARIANT_OFFSET_MI = 150.0
@@ -379,6 +384,7 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
                 replace(v, generated=True)
                 for v in variants
                 if v.duration_s <= fastest * MAX_VARIANT_DURATION_RATIO
+                and revisited_miles(v.coordinates) <= MAX_VARIANT_REVISITED_MI
             ]
             _add_distinct(kept, usable)
 
@@ -390,7 +396,8 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
             )
         if len(kept) < TARGET_ROUTES:
             warnings.append(
-                f"Only {len(kept)} distinct route(s) exist that are not much slower than the fastest one."
+                f"Only {len(kept)} distinct route(s) exist that are not much slower than the fastest one "
+                "and do not double back on themselves."
             )
 
     result = RoutingResult(routes=finalize(kept), warnings=warnings)

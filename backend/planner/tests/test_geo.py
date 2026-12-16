@@ -81,3 +81,34 @@ def test_overlap_ratio_identical_disjoint_and_partial() -> None:
     assert overlap_ratio(a, far) == 0.0
     half = line((-97.0, 32.0), (-96.5, 32.0), n=25)
     assert overlap_ratio(a, half) == pytest.approx(0.5, abs=0.03)
+
+
+def test_a_normal_route_has_no_revisited_miles() -> None:
+    from planner.services.geo import revisited_miles
+
+    assert revisited_miles(line((-97.0, 32.0), (-96.0, 33.0), n=200, bulge=0.1)) == 0.0
+
+
+def test_an_out_and_back_spur_is_measured() -> None:
+    from planner.services.geo import revisited_miles
+
+    main = line((-97.0, 32.0), (-96.5, 32.0), n=100)  # ~29 mi east
+    spur_out = line((-96.5, 32.0), (-96.5, 32.1), n=40)  # ~6.9 mi north ...
+    spur_back = [(x + 0.0005, y) for x, y in reversed(spur_out)]  # ... and back on the other carriageway
+    rest = line((-96.5, 32.0), (-96.0, 32.0), n=100)
+    route = main + spur_out[1:] + spur_back[1:] + rest[1:]
+    # The way back runs next to the way out except for the last ~0.5 mi before the turn (the 1 mi gap).
+    assert 6.0 <= revisited_miles(route) <= 7.0
+
+
+def test_a_small_loop_like_an_interchange_is_not_a_spur() -> None:
+    import math
+
+    from planner.services.geo import revisited_miles
+
+    loop = [
+        (-96.5 + 0.002 * math.cos(t / 20 * 2 * math.pi), 32.0 + 0.002 * math.sin(t / 20 * 2 * math.pi))
+        for t in range(21)
+    ]
+    route = line((-97.0, 32.0), (-96.498, 32.0), n=100) + loop + line((-96.498, 32.0), (-96.0, 32.0), n=100)
+    assert revisited_miles(route) == 0.0

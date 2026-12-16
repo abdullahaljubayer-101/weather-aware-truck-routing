@@ -180,3 +180,49 @@ def simplify(coords: Sequence[LonLat], tolerance_deg: float) -> list[LonLat]:
             stack.append((first, index))
             stack.append((index, last))
     return [c for c, k in zip(coords, keep, strict=True) if k]
+
+
+def revisited_miles(
+    coords: Sequence[LonLat],
+    step_mi: float = 0.1,
+    tolerance_mi: float = 0.1,
+    min_gap_mi: float = 1.0,
+) -> float:
+    """Miles of the line that come back within `tolerance_mi` of a point passed at least
+    `min_gap_mi` earlier along the line.
+
+    An out-and-back spur (drive in to a via point, turn round, drive back on the same road)
+    shows up as revisited miles; ordinary routes, interchanges and loops of a few hundred yards
+    do not, thanks to the gap. The tolerance also catches the opposite carriageway of a
+    divided highway.
+    """
+    samples = densify(coords, step_mi)
+    if len(samples) < 2:
+        return 0.0
+    spacing = cumulative_miles(coords)[-1] / (len(samples) - 1)
+    cell_deg = tolerance_mi / 60  # cells a bit smaller than the tolerance in latitude degrees
+    cells: dict[tuple[int, int], list[int]] = {}
+
+    def key(c: LonLat) -> tuple[int, int]:
+        return (math.floor(c[0] / cell_deg), math.floor(c[1] / cell_deg))
+
+    revisited = 0
+    gap = max(1, math.ceil(min_gap_mi / spacing))
+    lon_reach = 2 + int(1 / max(0.2, math.cos(math.radians(samples[0][1]))))
+    for i, s in enumerate(samples):
+        kx, ky = key(s)
+        hit = False
+        for dx in range(-lon_reach, lon_reach + 1):
+            for dy in (-2, -1, 0, 1, 2):
+                for j in cells.get((kx + dx, ky + dy), ()):
+                    if i - j >= gap and haversine_mi(s, samples[j]) <= tolerance_mi:
+                        hit = True
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if hit:
+            revisited += 1
+        cells.setdefault(key(s), []).append(i)
+    return revisited * spacing

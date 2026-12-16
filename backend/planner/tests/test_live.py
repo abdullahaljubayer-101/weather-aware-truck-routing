@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from planner.services.geo import Point
+from planner.services.geo import Point, revisited_miles
 from planner.services.geocoding import search_places
 from planner.services.routing import plan_routes
 
@@ -36,6 +36,10 @@ def test_live_routes(name: str) -> None:
     assert result.routes == sorted(result.routes, key=lambda r: r.duration_s)
     for r in result.routes:
         assert r.cum_s[-1] == pytest.approx(r.duration_s)
+        spur = revisited_miles(r.coordinates)
+        print(f"  {r.id} revisited miles (spur check): {spur:.2f}")
+        if r.generated:
+            assert spur <= 0.2
     if len(result.routes) < 3:
         assert result.warnings
 

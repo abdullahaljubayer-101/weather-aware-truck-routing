@@ -156,3 +156,24 @@ describe('TripForm time zone', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 })
+
+describe('example trips', () => {
+  it('offers the New England trip and reads its departure in Eastern Time', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T14:30:00Z'))
+    const onSubmit = vi.fn()
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Albany → Portland, ME' }))
+    expect(screen.getByRole('combobox', { name: 'From' })).toHaveValue('Albany, New York')
+    expect(screen.getByRole('combobox', { name: 'To' })).toHaveValue('Portland, Maine')
+    expect(screen.getByText('(Eastern Time)')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/Departure/), { target: { value: '2026-12-16T12:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
+    return waitFor(() =>
+      expect(onSubmit.mock.calls[0]![0]).toMatchObject({
+        departure_time: '2026-12-16T17:00:00.000Z', // 12:00 PM EST
+        timezone: 'America/New_York',
+      }),
+    )
+  })
+})

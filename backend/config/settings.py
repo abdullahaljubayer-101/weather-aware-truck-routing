@@ -35,6 +35,13 @@ if not SECRET_KEY:
     SECRET_KEY = "dev-only-insecure-key"  # noqa: S105 - development fallback only
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+# On Vercel, accept the deployment's own hostnames (set by the platform), so previews work without setup.
+if os.environ.get("VERCEL"):
+    ALLOWED_HOSTS += [
+        host
+        for name in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL")
+        if (host := os.environ.get(name, "").strip())
+    ]
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -100,6 +107,11 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", default=True)
     SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
+
+# `manage.py check --deploy` notes we accept on purpose:
+# - W003 (no CSRF middleware): the API uses no cookies, sessions or logins, so there is nothing to forge.
+# - W004 (no HSTS from Django): the host (Vercel) serves HTTPS only and sends HSTS on its domains.
+SILENCED_SYSTEM_CHECKS = ["security.W003", "security.W004"]
 
 # --- Third-party providers -----------------------------------------------------
 APP_VERSION = "0.1.0"

@@ -2,6 +2,16 @@
 name = "weather-aware-truck-routing-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
+# Runtime dependencies, the same pins as requirements.txt (a test keeps the two in step).
+# Vercel's Python builder installs from here.
+dependencies = [
+    "Django==6.1.4",
+    "djangorestframework==3.18.3",
+    "django-cors-headers==4.9.0",
+    "httpx==0.29.0",
+    "python-dotenv==1.2.4",
+    "gunicorn==27.0.1",
+]
 
 [tool.ruff]
 line-length = 110

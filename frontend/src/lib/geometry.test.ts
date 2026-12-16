@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeCheckpoint } from '../test/plan'
+import type { Stop } from '../api/types'
 import { cumulativeMiles, haversineMi, pointAtMile, riskSegments, sliceLine, truckMileAt } from './geometry'
 
 const LINE: [number, number][] = Array.from({ length: 11 }, (_, i) => [-90 + i * 0.1, 40])
@@ -50,13 +51,35 @@ describe('truck position along a route', () => {
   ]
 
   it('interpolates the mile between checkpoint ETAs', () => {
-    expect(truckMileAt(cps, Date.parse(t(0.5)))).toEqual({ mile: 30, state: 'driving' })
-    expect(truckMileAt(cps, Date.parse(t(2)))).toEqual({ mile: 80, state: 'driving' })
+    expect(truckMileAt(cps, Date.parse(t(0.5)))).toEqual({ mile: 30, state: 'driving', stop: null })
+    expect(truckMileAt(cps, Date.parse(t(2)))).toEqual({ mile: 80, state: 'driving', stop: null })
   })
 
   it('waits before departure and stops at the destination', () => {
-    expect(truckMileAt(cps, Date.parse(t(-1)))).toEqual({ mile: 0, state: 'waiting' })
-    expect(truckMileAt(cps, Date.parse(t(5)))).toEqual({ mile: 100, state: 'arrived' })
+    expect(truckMileAt(cps, Date.parse(t(-1)))).toEqual({ mile: 0, state: 'waiting', stop: null })
+    expect(truckMileAt(cps, Date.parse(t(5)))).toEqual({ mile: 100, state: 'arrived', stop: null })
+  })
+
+  it('stays parked during a rest stop and then drives on', () => {
+    // 60 mi in the first hour, a 10 h rest at mile 60, then 40 mi in 2 h.
+    const rest: Stop = {
+      kind: 'rest',
+      mile: 60,
+      lat: 40,
+      lon: -90,
+      start: t(1),
+      end: t(11),
+      duration_s: 36_000,
+    }
+    const withRest = [cps[0]!, cps[1]!, makeCheckpoint(2, 100, 'low', { eta: t(13) })]
+    expect(truckMileAt(withRest, Date.parse(t(0.5)), [rest])).toMatchObject({ mile: 30, state: 'driving' })
+    expect(truckMileAt(withRest, Date.parse(t(6)), [rest])).toEqual({
+      mile: 60,
+      state: 'stopped',
+      stop: rest,
+    })
+    expect(truckMileAt(withRest, Date.parse(t(12)), [rest])).toMatchObject({ mile: 80, state: 'driving' })
+    expect(truckMileAt(withRest, Date.parse(t(13)), [rest])).toMatchObject({ mile: 100, state: 'arrived' })
   })
 
   it('maps a route mile onto the drawn line', () => {

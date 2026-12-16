@@ -1,5 +1,6 @@
-import type { Checkpoint, PlanResponse, PlannedRoute } from '../api/types'
+import type { Checkpoint, PlanResponse, PlannedRoute, Stop } from '../api/types'
 import { formatClock, formatDuration, formatMiles, zoneLabel } from '../lib/format'
+import { stopName, stopSummary } from '../lib/stops'
 import { describeCauses, levelStyle } from '../lib/risk'
 import { RiskBar } from './RiskBar'
 
@@ -8,6 +9,19 @@ interface Props {
   selectedId: string
   onSelect: (routeId: string) => void
   onFocusCheckpoint: (route: PlannedRoute, checkpoint: Checkpoint) => void
+  onFocusStop: (route: PlannedRoute, stopIndex: number) => void
+}
+
+type Row = { kind: 'checkpoint'; cp: Checkpoint } | { kind: 'stop'; stop: Stop; index: number }
+
+/** Checkpoints and rest stops in driving order (a stop at a checkpoint's mile comes after it). */
+function tableRows(route: PlannedRoute): Row[] {
+  const rows: Row[] = route.checkpoints.map((cp) => ({ kind: 'checkpoint', cp }))
+  route.stops.forEach((stop, index) => {
+    const at = rows.findIndex((r) => r.kind === 'checkpoint' && r.cp.mile > stop.mile)
+    rows.splice(at === -1 ? rows.length : at, 0, { kind: 'stop', stop, index })
+  })
+  return rows
 }
 
 function LevelBadge({ level }: { level: Checkpoint['level'] }) {
@@ -19,7 +33,7 @@ function LevelBadge({ level }: { level: Checkpoint['level'] }) {
   )
 }
 
-export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Props) {
+export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint, onFocusStop }: Props) {
   const rec = plan.recommendation
   const recommended = plan.routes.find((r) => r.id === rec.route_id)
   const selected = plan.routes.find((r) => r.id === selectedId) ?? plan.routes[0]!
@@ -70,9 +84,10 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
                 </span>
                 <span className="route-stats">
                   <span>{formatMiles(route.distance_mi)}</span>
-                  <span>{formatDuration(route.duration_s)}</span>
+                  <span>{formatDuration(route.duration_s)} driving</span>
                   <span>Arrive {formatClock(route.arrival_time, plan.timezone)}</span>
                 </span>
+                {stopSummary(route) && <span className="route-stops">Rest stops: {stopSummary(route)}</span>}
                 <RiskBar summary={s} total={route.distance_mi} />
                 <span className="route-risk">
                   <span>
@@ -104,6 +119,7 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
       <details className="checkpoints" open>
         <summary>
           {selected.label} checkpoints ({selected.checkpoints.length})
+          {selected.stops.length > 0 && ` and rest stops (${selected.stops.length})`}
         </summary>
         <table>
           <thead>
@@ -115,27 +131,49 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
             </tr>
           </thead>
           <tbody>
-            {selected.checkpoints.map((cp) => (
-              <tr key={cp.index}>
-                <td>
-                  <button type="button" className="link" onClick={() => onFocusCheckpoint(selected, cp)}>
-                    {Math.round(cp.mile)}
-                  </button>
-                </td>
-                <td>{formatClock(cp.eta, plan.timezone, false)}</td>
-                <td>
-                  <LevelBadge level={cp.level} />
-                  {cp.causes.length > 0 && cp.level !== 'low' && (
-                    <span className="muted small"> {describeCauses(cp.causes)}</span>
-                  )}
-                </td>
-                <td className="num">
-                  {cp.conditions
-                    ? `${Math.round(cp.conditions.wind_mph)} mph · ${cp.conditions.rain_in_hr.toFixed(2)} · ${cp.conditions.snow_in_hr.toFixed(2)} in/hr`
-                    : 'no forecast'}
-                </td>
-              </tr>
-            ))}
+            {tableRows(selected).map((row) =>
+              row.kind === 'stop' ? (
+                <tr key={`stop-${row.index}`} className="stop-row">
+                  <td>
+                    <button type="button" className="link" onClick={() => onFocusStop(selected, row.index)}>
+                      {Math.round(row.stop.mile)}
+                    </button>
+                  </td>
+                  <td>
+                    {formatClock(row.stop.start, plan.timezone, false)}–
+                    {formatClock(row.stop.end, plan.timezone, false)}
+                  </td>
+                  <td colSpan={2}>
+                    <span className="badge stop-badge">{row.stop.kind === 'rest' ? 'Rest' : 'Break'}</span>{' '}
+                    <span className="muted small">{stopName(row.stop)}, parked</span>
+                  </td>
+                </tr>
+              ) : (
+                <tr key={row.cp.index}>
+                  <td>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => onFocusCheckpoint(selected, row.cp)}
+                    >
+                      {Math.round(row.cp.mile)}
+                    </button>
+                  </td>
+                  <td>{formatClock(row.cp.eta, plan.timezone, false)}</td>
+                  <td>
+                    <LevelBadge level={row.cp.level} />
+                    {row.cp.causes.length > 0 && row.cp.level !== 'low' && (
+                      <span className="muted small"> {describeCauses(row.cp.causes)}</span>
+                    )}
+                  </td>
+                  <td className="num">
+                    {row.cp.conditions
+                      ? `${Math.round(row.cp.conditions.wind_mph)} mph · ${row.cp.conditions.rain_in_hr.toFixed(2)} · ${row.cp.conditions.snow_in_hr.toFixed(2)} in/hr`
+                      : 'no forecast'}
+                  </td>
+                </tr>
+              ),
+            )}
           </tbody>
         </table>
       </details>

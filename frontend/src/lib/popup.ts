@@ -1,5 +1,6 @@
-import type { Checkpoint, PlannedRoute, RiskKey } from '../api/types'
+import type { Checkpoint, PlannedRoute, RiskKey, Stop } from '../api/types'
 import { formatClock } from './format'
+import { stopName, stopReason } from './stops'
 import { describeCauses, levelStyle } from './risk'
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -73,5 +74,20 @@ export function checkpointPopup(
       `Covers miles ${Math.round(cp.covers_mi[0])}–${Math.round(cp.covers_mi[1])}.`,
     ),
   )
+  return root
+}
+
+/** Popup body for a rest stop. */
+export function stopPopup(route: PlannedRoute, stop: Stop, zone: string): HTMLElement {
+  const root = el('div', 'popup')
+  const title = el('div', 'popup-title')
+  title.append(el('strong', undefined, `${route.label} · mile ${Math.round(stop.mile)}`))
+  title.append(el('span', 'badge stop-badge', stopName(stop)))
+  root.append(title)
+  root.append(
+    el('div', 'popup-eta', `Parked ${formatClock(stop.start, zone)} – ${formatClock(stop.end, zone)}`),
+  )
+  root.append(el('p', 'popup-note', stopReason(stop)))
+  root.append(el('p', 'popup-note muted', 'Later arrival times on this route include this stop.'))
   return root
 }

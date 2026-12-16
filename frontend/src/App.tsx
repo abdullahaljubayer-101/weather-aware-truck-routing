@@ -7,10 +7,11 @@ import type { CheckpointFocus } from './components/MapView'
 import { PlanError, PlanLoading } from './components/PlanStatus'
 import { RoutePanel } from './components/RoutePanel'
 import { TripForm, type FieldErrors } from './components/TripForm'
-import { formatMiles } from './lib/format'
+import { formatClock, formatMiles } from './lib/format'
 import { pointAtMile, truckMileAt } from './lib/geometry'
 import { describeFailure } from './lib/errors'
 import { prefersReducedMotion } from './lib/motion'
+import { stopName } from './lib/stops'
 
 const CONTACT_EMAIL = __CONTACT_EMAIL__
 
@@ -97,14 +98,17 @@ export default function App() {
   const truck = useMemo(() => {
     if (!plan || !selectedRoute) return null
     const at = Date.parse(plan.heatmap.start_time) + hour * 3_600_000
-    const { mile, state } = truckMileAt(selectedRoute.checkpoints, at)
+    const { mile, state, stop } = truckMileAt(selectedRoute.checkpoints, at, selectedRoute.stops)
     const point = pointAtMile(selectedRoute.geometry.coordinates, selectedRoute.distance_mi, mile)
+    const where = `mile ${formatMiles(mile).replace(' mi', '')} of ${formatMiles(selectedRoute.distance_mi)}`
     const note =
       state === 'waiting'
         ? `${selectedRoute.label}: not departed yet.`
         : state === 'arrived'
           ? `${selectedRoute.label}: arrived.`
-          : `${selectedRoute.label}: truck at mile ${formatMiles(mile).replace(' mi', '')} of ${formatMiles(selectedRoute.distance_mi)}.`
+          : state === 'stopped' && stop
+            ? `${selectedRoute.label}: parked at ${where} (${stopName(stop)}), back on the road ${formatClock(stop.end, plan.timezone)}.`
+            : `${selectedRoute.label}: truck at ${where}.`
     return { point, note }
   }, [plan, selectedRoute, hour])
 
@@ -137,7 +141,11 @@ export default function App() {
             onSelect={setSelectedId}
             onFocusCheckpoint={(route, cp) => {
               setSelectedId(route.id)
-              setFocus({ routeId: route.id, index: cp.index, nonce: Date.now() })
+              setFocus({ routeId: route.id, index: cp.index, kind: 'checkpoint', nonce: Date.now() })
+            }}
+            onFocusStop={(route, index) => {
+              setSelectedId(route.id)
+              setFocus({ routeId: route.id, index, kind: 'stop', nonce: Date.now() })
             }}
           />
         )}

@@ -1,4 +1,4 @@
-import type { Checkpoint, LevelKey } from '../api/types'
+import type { Checkpoint, LevelKey, Stop } from '../api/types'
 
 type LonLat = [number, number]
 
@@ -75,29 +75,43 @@ export function pointAtMile(coords: LonLat[], routeMiles: number, mile: number):
   return pointAt(coords, cum, Math.max(0, Math.min(routeMiles, mile)) * scale).point
 }
 
+export type TruckState = 'waiting' | 'driving' | 'stopped' | 'arrived'
+
 /**
- * Where the truck is at `timeMs`, interpolating between checkpoint ETAs.
- * Before departure it waits at the start; after arrival it is at the destination.
+ * Where the truck is at `timeMs`. Between two known moments (checkpoint ETAs and the start and
+ * end of each rest stop) it moves at a steady pace; during a stop it stays put. Before departure
+ * it waits at the start; after arrival it is at the destination.
  */
 export function truckMileAt(
   checkpoints: Checkpoint[],
   timeMs: number,
-): { mile: number; state: 'waiting' | 'driving' | 'arrived' } {
-  const first = checkpoints[0]
-  const last = checkpoints[checkpoints.length - 1]
-  if (!first || !last) return { mile: 0, state: 'waiting' }
-  if (timeMs <= Date.parse(first.eta))
-    return { mile: first.mile, state: timeMs < Date.parse(first.eta) ? 'waiting' : 'driving' }
-  if (timeMs >= Date.parse(last.eta)) return { mile: last.mile, state: 'arrived' }
-  for (let i = 1; i < checkpoints.length; i++) {
-    const a = checkpoints[i - 1]!
-    const b = checkpoints[i]!
-    const ta = Date.parse(a.eta)
-    const tb = Date.parse(b.eta)
-    if (timeMs < tb) {
-      const f = tb > ta ? (timeMs - ta) / (tb - ta) : 1
-      return { mile: a.mile + f * (b.mile - a.mile), state: 'driving' }
+  stops: Stop[] = [],
+): { mile: number; state: TruckState; stop: Stop | null } {
+  const knots: { t: number; mile: number; stop: Stop | null }[] = checkpoints.map((c) => ({
+    t: Date.parse(c.eta),
+    mile: c.mile,
+    stop: null,
+  }))
+  for (const s of stops) {
+    knots.push(
+      { t: Date.parse(s.start), mile: s.mile, stop: null },
+      { t: Date.parse(s.end), mile: s.mile, stop: s },
+    )
+  }
+  knots.sort((a, b) => a.t - b.t || a.mile - b.mile)
+  const first = knots[0]
+  const last = knots[knots.length - 1]
+  if (!first || !last) return { mile: 0, state: 'waiting', stop: null }
+  if (timeMs < first.t) return { mile: first.mile, state: 'waiting', stop: null }
+  if (timeMs >= last.t) return { mile: last.mile, state: 'arrived', stop: null }
+  for (let i = 1; i < knots.length; i++) {
+    const a = knots[i - 1]!
+    const b = knots[i]!
+    if (timeMs < b.t) {
+      if (b.stop) return { mile: b.mile, state: 'stopped', stop: b.stop }
+      const f = b.t > a.t ? (timeMs - a.t) / (b.t - a.t) : 1
+      return { mile: a.mile + f * (b.mile - a.mile), state: 'driving', stop: null }
     }
   }
-  return { mile: last.mile, state: 'arrived' }
+  return { mile: last.mile, state: 'arrived', stop: null }
 }

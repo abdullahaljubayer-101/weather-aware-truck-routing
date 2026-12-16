@@ -14,10 +14,11 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // The worker is self-contained, so serving the file as an asset works in dev and in builds.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState } from 'react'
-import type { Checkpoint, PlanResponse, PlannedRoute } from '../api/types'
+import type { Checkpoint, PlanResponse, PlannedRoute, Stop } from '../api/types'
 import { riskSegments } from '../lib/geometry'
 import { heatColorExpression, heatmapFeatures, heatOpacityExpression } from '../lib/heatmap'
-import { checkpointPopup } from '../lib/popup'
+import { checkpointPopup, stopPopup } from '../lib/popup'
+import { stopName } from '../lib/stops'
 import { prefersReducedMotion } from '../lib/motion'
 import { levelColorExpression } from '../lib/risk'
 
@@ -28,7 +29,9 @@ const US_CENTER: [number, number] = [-96.5, 38.5]
 
 export interface CheckpointFocus {
   routeId: string
+  /** A checkpoint's index, or the position of a rest stop in `route.stops`. */
   index: number
+  kind?: 'checkpoint' | 'stop'
   nonce: number
 }
 
@@ -185,6 +188,7 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
   const popupRef = useRef<Popup | null>(null)
   const markersRef = useRef<Marker[]>([])
   const truckRef = useRef<Marker | null>(null)
+  const stopMarkersRef = useRef<Marker[]>([])
   const planRef = useRef(plan)
   const onSelectRef = useRef(onSelectRoute)
   const [ready, setReady] = useState(false)
@@ -205,6 +209,14 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
       .setDOMContent(
         checkpointPopup(route, cp, planRef.current?.load_weight_lb ?? 0, planRef.current?.timezone ?? 'UTC'),
       )
+      .addTo(map)
+  }
+
+  function showStopPopup(map: MapLibreMap, route: PlannedRoute, stop: Stop) {
+    popupRef.current?.remove()
+    popupRef.current = new Popup({ maxWidth: '300px', focusAfterOpen: false })
+      .setLngLat([stop.lon, stop.lat])
+      .setDOMContent(stopPopup(route, stop, planRef.current?.timezone ?? 'UTC'))
       .addTo(map)
   }
 
@@ -300,6 +312,29 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     if (map && ready && selectedId) applySelection(map, selectedId)
   }, [selectedId, ready, plan])
 
+  // Rest stops of the selected route, as small buttons on the map (a few at most, so DOM markers).
+  useEffect(() => {
+    const map = mapRef.current
+    for (const m of stopMarkersRef.current) m.remove()
+    stopMarkersRef.current = []
+    if (!map || !ready || !plan || !selectedId) return
+    const route = plan.routes.find((r) => r.id === selectedId)
+    if (!route) return
+    stopMarkersRef.current = route.stops.map((stop) => {
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.className = `stop-marker ${stop.kind}`
+      el.textContent = stop.kind === 'rest' ? '10h' : '30m'
+      el.setAttribute('aria-label', `${route.label}: ${stopName(stop)} at mile ${Math.round(stop.mile)}`)
+      el.title = `${stopName(stop)} at mile ${Math.round(stop.mile)}`
+      el.addEventListener('click', (e) => {
+        e.stopPropagation()
+        showStopPopup(map, route, stop)
+      })
+      return new Marker({ element: el }).setLngLat([stop.lon, stop.lat]).addTo(map)
+    })
+  }, [plan, selectedId, ready])
+
   // Slider: swap which hourly property the fill reads. No data is re-uploaded.
   useEffect(() => {
     const map = mapRef.current
@@ -335,18 +370,21 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     const map = mapRef.current
     if (!map || !ready || !focus || !plan) return
     const route = plan.routes.find((r) => r.id === focus.routeId)
-    const cp = route?.checkpoints.find((c) => c.index === focus.index)
-    if (!route || !cp) return
+    const stop = focus.kind === 'stop' ? route?.stops[focus.index] : undefined
+    const cp = focus.kind === 'stop' ? undefined : route?.checkpoints.find((c) => c.index === focus.index)
+    const at = stop ?? cp
+    if (!route || !at) return
     // Stacked (phone) layout: the map is above the list, so bring it back into view.
     if (map.getContainer().getBoundingClientRect().bottom < 80) {
       map
         .getContainer()
         .scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
     }
-    const target = { center: [cp.lon, cp.lat] as [number, number], zoom: Math.max(map.getZoom(), 8) }
+    const target = { center: [at.lon, at.lat] as [number, number], zoom: Math.max(map.getZoom(), 8) }
     if (prefersReducedMotion()) map.jumpTo(target)
     else map.flyTo({ ...target, duration: 700 })
-    showPopup(map, route, cp)
+    if (stop) showStopPopup(map, route, stop)
+    else if (cp) showPopup(map, route, cp)
   }, [focus, ready, plan])
 
   return (

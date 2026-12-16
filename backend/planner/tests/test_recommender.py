@@ -144,3 +144,29 @@ def test_no_routes_is_an_error() -> None:
 )
 def test_format_duration(seconds: float, text: str) -> None:
     assert format_duration(seconds) == text
+
+
+@pytest.mark.parametrize(
+    ("a_segments", "b_segments", "a_hours", "b_hours", "step"),
+    [
+        ([(100, N)], [(100, S)], 1, 1, "no_travel"),
+        ([(100, S)], [(100, H)], 1, 1, "severe"),
+        ([(100, H)], [(100, M)], 1, 1, "high"),
+        ([(100, M)], [(100, L)], 1, 1, "avg_risk"),
+        ([(100, L)], [(100, L)], 2, 1, "time"),
+        ([(100, L)], [(100, L)], 1, 1, "tie"),
+    ],
+)
+def test_the_api_names_the_step_that_decided(
+    a_segments: list[tuple[float, RiskLevel | None]],
+    b_segments: list[tuple[float, RiskLevel | None]],
+    a_hours: float,
+    b_hours: float,
+    step: str,
+) -> None:
+    rec = recommend([cand("a", a_segments, hours=a_hours), cand("b", b_segments, hours=b_hours)])
+    assert rec.decided_by == step
+
+
+def test_a_single_route_is_decided_by_being_the_only_one() -> None:
+    assert recommend([cand("a", [(100, L)])]).decided_by == "only_route"

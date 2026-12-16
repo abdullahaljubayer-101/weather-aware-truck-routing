@@ -113,6 +113,7 @@ def present_plan(plan: TripPlan) -> dict[str, Any]:
             "ranking": rec.ranking,
             "reason": rec.reason,
             "safe_route_exists": rec.safe_route_exists,
+            "decided_by": rec.decided_by,
         },
         "routes": [present_route(r) for r in plan.routes],
         "heatmap": {

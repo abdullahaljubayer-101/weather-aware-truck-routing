@@ -81,12 +81,26 @@ def rank_key(c: Candidate) -> tuple[float, float, float, float, int]:
     )
 
 
+# The ranking steps in order, as named in the API (`decided_by`).
+CRITERIA = ("no_travel", "severe", "high", "avg_risk", "time")
+
+
 @dataclass(frozen=True, slots=True)
 class Recommendation:
     route_id: str
     ranking: list[str]  # route ids, best first
     reason: str
     safe_route_exists: bool  # False when every route has No Travel miles
+    # Which ranking step separated the winner from the runner-up: one of CRITERIA,
+    # "tie" (equal on every step) or "only_route".
+    decided_by: str = "only_route"
+
+
+def deciding_step(best: Candidate, runner_up: Candidate) -> str:
+    for name, b, r in zip(CRITERIA, rank_key(best), rank_key(runner_up), strict=True):
+        if b != r:
+            return name
+    return "tie"
 
 
 def _mi(value: float) -> str:
@@ -153,5 +167,9 @@ def recommend(candidates: Sequence[Candidate]) -> Recommendation:
                 f"Least risky option: {reason}"
             )
     return Recommendation(
-        route_id=best.route_id, ranking=[c.route_id for c in ordered], reason=reason, safe_route_exists=safe
+        route_id=best.route_id,
+        ranking=[c.route_id for c in ordered],
+        reason=reason,
+        safe_route_exists=safe,
+        decided_by="only_route" if len(ordered) == 1 else deciding_step(best, ordered[1]),
     )

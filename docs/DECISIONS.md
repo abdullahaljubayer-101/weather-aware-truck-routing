@@ -1,0 +1,158 @@
+# Decisions and assumptions
+
+Every choice the brief leaves open is written down here with the reason for it.
+Status: **D** = decided by the owner, **A** = my assumption (open to review).
+Step 0 written 15 Dec 2026 (UTC) and approved by the owner's review on 16 Dec (all **A** items accepted). All API facts below were checked with real calls or the provider's own page on that date.
+
+## 1. What we are building (restated)
+
+A driver enters origin, destination, departure date/time and load weight.
+The backend gets 3 truck route options, puts weather checkpoints along each route at the chosen spacing,
+works out when the truck reaches each checkpoint, reads the forecast for that place at that hour,
+classifies the risk with the brief's table and load rules, and ranks the routes
+(fewest Severe miles, then fewest High miles, then lowest average risk, then shortest time).
+The frontend shows the 3 routes, coloured checkpoints with ETA and conditions, a summary per route,
+the recommended route with the reason, and a weather heatmap along the corridor with a 0–48 h slider.
+
+## 2. Risk rules
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 2.1 | **Edges:** every class includes its lower bound and excludes its upper bound: `[lower, upper)`. A value exactly on a shared edge goes to the **higher** class (0.25 in/hr rain is High, 35 mph is High). | A | Matches the table's own `<25`, `<0.10`, `<0.5` for Low and `≥55` for wind No Travel, and errs on the safe side. |
+| 2.2 | **Exception where the table says `>`:** rain No Travel is `> 1.00` and snow No Travel is `> 3.0`, so exactly 1.00 in/hr rain and 3.0 in/hr snow stay **Severe**. | A | The table uses a strict `>` there and `≥` for wind, so I follow the symbol as written. |
+| 2.3 | Wind classes: Low `< 25`, Moderate `[25, 35)`, High `[35, 45)`, Severe `[45, 55)`, No Travel `≥ 55` mph. "25–34" is read as covering 34.x too, so decimals never fall in a gap. | A | Forecast wind has decimals; integer ranges would leave gaps (34.5). |
+| 2.4 | Rain: Low `< 0.10`, Moderate `[0.10, 0.25)`, High `[0.25, 0.50)`, Severe `[0.50, 1.00]`, No Travel `> 1.00` in/hr. Snow: Low `< 0.5`, Moderate `[0.5, 1.0)`, High `[1.0, 2.0)`, Severe `[2.0, 3.0]`, No Travel `> 3.0` in/hr. | A | Follows 2.1 and 2.2. |
+| 2.5 | **Load rules** escalate only (they never lower a level). Wind band uses the same edges as 2.3. `45 ≤ wind < 55` and load `> 30,000 lb` → No Travel. `35 ≤ wind < 45` and load `> 40,000 lb` → Severe. Exactly 30,000 / 40,000 lb does **not** trigger (the brief says `>`). `≥ 55` mph is already No Travel from the table. | A | Brief wording; strict `>` on weight. |
+| 2.6 | A checkpoint's level = the **worst** of wind, rain, snow and the load rule. The response also lists which factor(s) caused it. | D (brief to engineer) | |
+| 2.7 | **Wind = sustained wind** (Open-Meteo `wind_speed_10m`). Gusts (`wind_gusts_10m`) are shown in the popup only. | **D** (owner, 15 Dec) | Standard meaning of "wind speed"; gusts would roughly double the severity. |
+| 2.8 | **Rain = liquid rain** = Open-Meteo `rain + showers` (in/hr). Not `precipitation`, which also includes the water content of snow. | A | Snow has its own row; counting it twice would be wrong. |
+| 2.9 | **Snow = snowfall depth** (Open-Meteo `snowfall`, cm/hr → in/hr). | A | The table's snow thresholds (0.5–3 in/hr) are snowfall-depth rates, not water equivalent. |
+| 2.10 | Numeric scale: Low 0, Moderate 1, High 2, Severe 3, No Travel 4. | A | Simple ordinal scale, needed for "average risk". |
+| 2.11 | Missing weather at a checkpoint (provider gap) → level **Unknown**, shown in grey, never silently treated as Low. The route summary counts Unknown miles and the UI warns. | A | Hiding missing data would be a safety bug. |
+
+## 3. Checkpoints, miles and ETAs
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 3.1 | **Spacing is picked by the user: 10, 25 or 50 miles** (default 25), applied to all 3 routes. The server rejects any other value. | **D** (owner, 15 Dec) | Owner's reading of the brief. Same spacing on every route keeps the comparison fair. |
+| 3.2 | Checkpoints at mile 0 (origin), every N miles along the route geometry, plus the destination. | A | Origin and destination weather both matter. |
+| 3.3 | **Miles per checkpoint:** each mile of road belongs to its **nearest** checkpoint along the route, so a checkpoint covers from halfway back to the previous one to halfway to the next one. Totals always add up to the route length. | A | Symmetric; the origin and the destination each get half a segment instead of one getting a full segment and the other none. |
+| 3.4 | **ETA:** the routing API returns maneuvers, each with a drive time and a range of points on the route shape. Time is spread over each maneuver by distance, which gives a time-vs-distance curve; a checkpoint's ETA = departure + the time at its mile. | A | More accurate than spreading the whole trip's time evenly (city streets are slower than interstates). |
+| 3.5 | **No hours-of-service breaks for now:** ETAs are continuous driving time from the routing API, as the brief says. The ETA code takes the drive-time curve and a pluggable *break rule* (default: none), so a rest-break rule can be added without rewriting it. If time allows in step 9, an optional "Include HOS breaks" toggle adds 30 min off after 8 h of driving and 10 h off after 11 h; otherwise it goes in the README's "Next steps". | **D** (owner, 16 Dec) | The brief does not ask for HOS; the design keeps the door open. |
+| 3.6 | Truck speed: Valhalla `truck` costing with `top_speed = 105 km/h` (≈ 65 mph). | A | US trucks are usually governed at 62–68 mph; Valhalla's default produced car-like times. |
+| 3.7 | Vehicle weight for routing: Valhalla's default truck (21.77 t) is used, not the load weight. | A | The brief's load weight is cargo only; turning it into gross weight would need a tare-weight guess. The load weight drives the risk rules only. |
+
+## 4. Weather and time
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 4.1 | Provider: **Open-Meteo forecast API** (hourly, no key, many coordinates in one GET; 200 points returned in 2.45 s). | A | Tested 15 Dec. |
+| 4.2 | Request native units (km/h, mm, cm) and convert in our own tested code: km/h × 0.621371 → mph, mm ÷ 25.4 → in, cm ÷ 2.54 → in. | A | Conversions are explicit and unit-tested. Checked: the same point gave 0.28 cm and 0.11 in. |
+| 4.3 | **Which hour applies:** rain/showers/snowfall are "sum of the preceding hour" (Open-Meteo docs), so for an ETA inside hour `[H, H+1)` we use the value stamped `H+1`. Wind is an instant value, so we use the nearest hour. | A | Matches how Open-Meteo defines each variable. |
+| 4.4 | All times are handled in UTC on the server and sent as ISO 8601. The UI shows them in the browser's time zone with the zone name (e.g. "2:00 PM CST"). | A | Simple and unambiguous for the driver. |
+| 4.5 | **Forecast horizon:** Open-Meteo gives up to 16 days. The departure time must be from 1 hour ago up to **7 days** ahead (the form enforces it, the server validates it). Any checkpoint ETA or heatmap hour beyond the data returned is marked Unknown (2.11) and listed in `warnings`. | A | 7 days keeps every trip (max ~3 days driving) plus the 48 h heatmap well inside the horizon while forecasts are still useful. |
+| 4.6 | Cache key = coordinate rounded to 0.02° (~2 km) + UTC hour. Points sharing a key are fetched once. Cache TTL 30 min. | A | Below the resolution of the US forecast models; forecasts update hourly. |
+| 4.7 | Open-Meteo free tier is **non-commercial only**, 10,000 calls/day, 5,000/hour, 600/min. Its docs do not say how a multi-coordinate request is counted. I plan for the worst case (each coordinate = 1 call) and keep points low with caching and a capped heatmap grid. | A | Unverified detail; stated honestly in the README. |
+
+## 5. Routing and geocoding
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 5.1 | **Routing: Valhalla on the FOSSGIS public server** (`valhalla1.openstreetmap.de`), `truck` costing, `alternates: 2`. No key. | A | Only tested free option with truck routing and 3 routes on long trips. Results below. |
+| 5.2 | Its terms: max **1 request/second**, a User-Agent naming the app, OSM attribution + "fixthemap" link, an operator contact email on the site, no availability guarantee. We throttle to 1 req/s, cache routes, and show the attribution. | A | Read on fossgis.de on 15 Dec. |
+| 5.3 | **Fewer than 3 routes** (seen: New York → Boston gave 2): add via-point variants. Take the route midpoint, offset it sideways by ±15 % then ±25 % of the straight-line distance, route origin → via → destination, and drop any variant that overlaps an existing route by more than 80 %. Variants are labelled "Generated variant via ..." in the UI. If 3 still cannot be found, show what we have and say why. | A | Honest and always gives a real road route. |
+| 5.4 | **Fallback if Valhalla is down:** OSRM public demo (`router.project-osrm.org`, gave 2 routes on long trips, car profile) plus 5.3 variants, with a visible "fallback provider" notice. | A | Keeps the demo alive; same 1 req/s and non-commercial terms. |
+| 5.5 | Valhalla does not order routes by time (Chicago → Minneapolis returned 447 mi first and 412 mi second), so we never assume route 0 is the fastest. | A | Seen in testing. |
+| 5.6 | **Geocoding: Photon** (`photon.komoot.io`), proxied and cached by Django, US results only, used for search-as-you-type suggestions (debounced, min 3 characters). The plan endpoint then takes coordinates. | A | Nominatim's policy forbids client-side autocomplete and caps at 1 req/s; Photon allows fair use and handled both cities and street addresses in tests. |
+| 5.7 | US only (the brief is about US trucking; units are mph, inches and pounds). | A | |
+
+## 6. Recommendation
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 6.1 | Ranking key, in order: **No Travel miles**, Severe miles, High miles, average risk, travel time. Lower is better at each step. | A (No Travel first: brief to engineer) | No Travel is worse than Severe and must never be hidden. |
+| 6.2 | Average risk = **distance-weighted** mean of the 0–4 scale over the route's miles (Unknown miles excluded and reported). | A | "Severe miles" and "High miles" are distance-based, so the average should be too. |
+| 6.3 | Ties: miles compared after rounding to 0.1 mi, average risk to 0.01, time to the minute, so float noise cannot pick the winner. | A | Deterministic results. |
+| 6.4 | If **every** route has No Travel miles, we still rank them but the banner says "No route is safe at this departure time" instead of "Recommended". | A | Safety first, and honest. |
+| 6.5 | The reason text names the first criterion that separated the winner from the runner-up, with the numbers (e.g. "0 Severe miles vs 38 on Route B"). | A | Makes the choice explainable. |
+
+## 7. Heatmap and slider
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 7.1 | **Hour 0 = the departure time** (rounded down to the hour); the slider runs 0–48 h in 1 h steps. | **D** (owner, 15 Dec) | Shows conditions over the trip window. |
+| 7.2 | The heatmap shows the **risk level** (0–4) computed with the same rules and the entered load weight, on a grid of points inside a ~30 km corridor around all 3 routes, capped at ~300 points. | A | One consistent metric with the checkpoints. |
+| 7.3 | All 49 hours come back in the `/api/plan` response. The slider only changes which hour the MapLibre heatmap layer reads (a paint-property change), with **no network call per move**. | A | Required by the brief and the performance bar. |
+
+## 8. Stack and hosting
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 8.1 | Backend: **Python 3.12, Django 6.1.4** (latest on PyPI 15 Dec; needs Python ≥ 3.12), **DRF 3.18.3** (lists Django 6.1 support), httpx for HTTP, pytest + pytest-django, ruff (lint + format), mypy + django-stubs. No database models (Django's cache framework only). | A | Checked on PyPI. django-cors-headers 4.9.0 lists Django up to 6.0, so it gets checked in step 1 and replaced by a few lines of middleware if it fails. |
+| 8.2 | Frontend: **Vite + React 19 + TypeScript**, **MapLibre GL** (heatmap layer runs on the GPU) with the **OpenFreeMap** basemap (no key, no view limits), Vitest, ESLint, Prettier. | A | TypeScript 7.0 is now the latest; if the lint tooling does not support it yet I pin the newest version that does (checked in step 1). |
+| 8.3 | Hosting proposal (decided in step 10): frontend on Vercel; backend on Render free (sleeps after 15 min idle, so it gets warmed before the demo) or as a Vercel Python function. | A | Both are free with no card; trade-offs reported in step 10. |
+| 8.4 | No API keys are needed for any provider above. `.env` still holds settings (allowed hosts, CORS origins, contact email). | A | |
+| 8.5 | **Contact email** comes from the `CONTACT_EMAIL` env var (in `.env.example` too). It goes in the outgoing User-Agent (`weather-aware-truck-routing/<version> (+<email>)`) for Valhalla, OSRM, Photon and Open-Meteo, and in the site footer, as the FOSSGIS terms require. | **D** (owner, 16 Dec) | Provider terms. |
+
+## 9. API contract (draft, final in step 6)
+
+`GET /api/health` → `{"status": "ok", "version": "0.1.0"}`
+
+`GET /api/geocode?q=chicago` → `{"results": [{"label": "Chicago, Illinois, US", "lat": 41.88, "lon": -87.63}]}`
+
+`POST /api/plan`
+```json
+{
+  "origin":      {"label": "Chicago, IL", "lat": 41.8781, "lon": -87.6298},
+  "destination": {"label": "Minneapolis, MN", "lat": 44.9778, "lon": -93.2650},
+  "departure_time": "2026-12-16T14:00:00Z",
+  "load_weight_lb": 38000,
+  "checkpoint_spacing_mi": 25
+}
+```
+Response `200`:
+```json
+{
+  "departure_time": "2026-12-16T14:00:00Z",
+  "recommendation": {"route_id": "r2", "safe_route_exists": true,
+                     "reason": "Fewest Severe miles: 0 vs 38 on Route A", "ranking": ["r2", "r1", "r3"]},
+  "routes": [{
+    "id": "r1", "label": "Route A", "source": "valhalla",
+    "distance_mi": 447.1, "duration_s": 26604, "arrival_time": "2026-12-16T21:23:24Z",
+    "geometry": {"type": "LineString", "coordinates": [[-87.63, 41.88]]},
+    "summary": {"miles_by_level": {"low": 300.0, "moderate": 80.0, "high": 29.1, "severe": 38.0, "no_travel": 0.0, "unknown": 0.0},
+                "avg_risk": 0.66, "worst_level": "severe", "rank": 2},
+    "checkpoints": [{
+      "index": 0, "mile": 0.0, "covers_mi": [0.0, 12.5], "lat": 41.88, "lon": -87.63,
+      "eta": "2026-12-16T14:00:00Z",
+      "conditions": {"wind_mph": 12.3, "gust_mph": 21.0, "rain_in_hr": 0.0, "snow_in_hr": 0.2},
+      "factor_levels": {"wind": "low", "rain": "low", "snow": "low", "load_rule": null},
+      "level": "low", "causes": []
+    }]
+  }],
+  "heatmap": {"start_time": "2026-12-16T14:00:00Z", "hours": 49,
+              "points": [[-87.6, 41.9]], "levels": [[0, 0, 1]]},
+  "warnings": [],
+  "timing_ms": {"routing": 1700, "weather": 1300, "total": 3100},
+  "attribution": ["© OpenStreetMap contributors", "Routing: Valhalla (FOSSGIS)", "Weather: Open-Meteo.com"]
+}
+```
+Errors share one shape: `{"error": {"code": "...", "message": "...", "fields": {}}}`.
+`400 validation_error`, `422 no_route` (no road route between the points), `502 upstream_error`, `503 upstream_unavailable`, `504 upstream_timeout`.
+
+## 10. Tested API results (15 Dec 2026, from Bangladesh)
+
+| Call | Result |
+|---|---|
+| Valhalla truck, Chicago → Minneapolis, `alternates: 2` | 3 routes: 415.3 / 411.5 / 447.7 mi, 1.87 s |
+| Valhalla truck, Dallas → Denver | 3 routes: 888.5 / 808.2 / 851.8 mi, 2.00 s |
+| Valhalla truck, Dallas → Fort Worth / LA → Las Vegas / Denver → Salt Lake City | 3 routes each, 0.9–2.0 s |
+| Valhalla truck, New York → Boston | **2 routes** (needs 5.3), 1.60 s |
+| OSRM demo, Chicago → Minneapolis and Dallas → Denver, `alternatives=3` | **2 routes** each, 1.8–2.2 s |
+| Open-Meteo, 3 points, 4 days hourly | 200, 1.20 s, 96 hours per point |
+| Open-Meteo, 200 points in one GET (URL 2,655 chars) | 200, 653 KB, 2.45 s |
+| Photon "Dallas" / "350 5th Ave New York" | correct city / street address, 1.07 s |
+| Nominatim "1600 Pennsylvania Ave" | correct, 1.20 s |
+| OpenFreeMap positron style | 200, 0.21 s |
+
+Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km trip distance (hosted-API limits page), too short for trucking. **Mapbox** returns at most 2 alternatives (3 routes, no fallback headroom) and needs an account. **GraphHopper** free plan is non-commercial, 500 credits/day, and its page does not confirm truck or alternatives on free. **OSRM demo**: only 2 routes, car profile; kept as fallback only.

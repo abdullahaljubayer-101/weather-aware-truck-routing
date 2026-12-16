@@ -252,6 +252,7 @@ describe('App', () => {
     const fetchMock = stubApi(() => json(makePlan()))
     render(<App />)
     const welcome = screen.getByRole('region', { name: 'Pick the safest way through the weather' })
+    expect(document.querySelector('.layout')).not.toHaveClass('has-plan') // phones: form first
     fireEvent.click(within(welcome).getByRole('button', { name: 'Dallas → Denver' }))
     await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')
     const plans = fetchMock.mock.calls.filter((c) => c[0].endsWith('/api/plan'))
@@ -261,6 +262,7 @@ describe('App', () => {
     expect(Date.parse(body.departure_time) % 3_600_000).toBe(0) // the next whole hour
     expect(screen.queryByRole('region', { name: 'Pick the safest way through the weather' })).toBeNull()
     expect(screen.getByLabelText('From')).toHaveValue('Dallas, Texas')
+    expect(document.querySelector('.layout')).toHaveClass('has-plan') // phones: map first
   })
 
   it('warns when the API cannot be reached on load', async () => {

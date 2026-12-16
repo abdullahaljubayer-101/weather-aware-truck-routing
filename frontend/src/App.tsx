@@ -89,8 +89,11 @@ export default function App() {
     if (!planForFocus) return
     const results = document.getElementById('results')
     results?.focus({ preventScroll: true })
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth'
     if (window.matchMedia?.('(min-width: 861px)').matches)
-      results?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+      results?.scrollIntoView?.({ behavior, block: 'start' })
+    // Phones: the map with the routes is now at the top of the page, so go there.
+    else window.scrollTo?.({ top: 0, behavior })
   }, [planForFocus])
 
   // After a plan, find the destination's own zone so the arrival can be shown in local time there too.
@@ -161,7 +164,7 @@ export default function App() {
   }, [plan, selectedRoute, hour])
 
   return (
-    <div className="layout">
+    <div className={`layout${plan ? ' has-plan' : ''}`}>
       <aside className="panel">
         <header className="brand">
           <h1>Weather-Aware Truck Routing</h1>

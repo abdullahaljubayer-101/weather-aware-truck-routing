@@ -1047,14 +1047,22 @@ tr.stop-row td {
     border-bottom: 1px solid var(--border);
   }
   .layout {
-    grid-template-columns: 1fr;
+    /* minmax(0, …): a wide table must not stretch the page past the screen. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
     height: auto;
   }
-  .map-area {
+  /* Phones: the map comes first once there is a plan to look at; before that, the form does. */
+  .layout.has-plan .map-area {
     order: -1;
   }
+  .map-area {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+  }
   .welcome {
+    order: -1;
     position: static;
     translate: none;
     width: auto;
@@ -1065,6 +1073,20 @@ tr.stop-row td {
   }
   .welcome-steps {
     font-size: 0.88rem;
+  }
+  .welcome-try span {
+    width: 100%;
+  }
+  .recommendation,
+  .checkpoints {
+    overflow-x: auto;
+  }
+  .why {
+    font-size: 0.75rem;
+  }
+  .why th,
+  .why td {
+    padding: 0.2rem 0.2rem;
   }
   .panel {
     border-right: 0;

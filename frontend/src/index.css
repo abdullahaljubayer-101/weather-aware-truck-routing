@@ -72,23 +72,6 @@ input {
   min-height: 0;
 }
 
-@media (max-width: 860px) {
-  .layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto;
-    height: auto;
-  }
-  .map-area {
-    order: -1;
-    height: 48dvh;
-    min-height: 280px;
-  }
-  .panel {
-    border-right: 0;
-    overflow: visible;
-  }
-}
-
 .brand h1 {
   font-size: 1.25rem;
   letter-spacing: -0.01em;
@@ -485,6 +468,11 @@ input {
 }
 
 /* ---------- map ---------- */
+.map-box {
+  position: absolute;
+  inset: 0;
+}
+
 .map-wrap {
   position: absolute;
   inset: 0;
@@ -557,4 +545,140 @@ input {
 
 .popup-note {
   font-size: 0.8rem;
+}
+
+/* ---------- heatmap controls ---------- */
+.heat-controls {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: min(380px, calc(100% - 70px)); /* keep clear of the zoom buttons */
+  background: rgb(255 255 255 / 0.96);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(15 23 42 / 0.12);
+  padding: 0.6rem 0.75rem 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  z-index: 3;
+}
+
+.heat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.heat-toggle {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.heat-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.heat-slider {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.heat-slider input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+  height: 24px;
+}
+
+.play {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.75rem;
+  flex: none;
+}
+
+.heat-scale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.72rem;
+  padding-left: 2.5rem;
+}
+
+.heat-truck {
+  font-size: 0.8rem;
+  color: #334155;
+}
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.7rem;
+  font-size: 0.75rem;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.swatch {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.truck-marker {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #1d4ed8;
+  border: 3px solid #fff;
+  box-shadow:
+    0 0 0 2px #1d4ed8,
+    0 2px 6px rgb(0 0 0 / 0.35);
+}
+
+/* ---------- phones: stacked layout (after the base rules so it wins) ---------- */
+@media (max-width: 860px) {
+  .map-box {
+    position: relative;
+    height: 48dvh;
+    min-height: 280px;
+  }
+  .heat-controls {
+    position: static;
+    width: auto;
+    border-radius: 0;
+    box-shadow: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    height: auto;
+  }
+  .map-area {
+    order: -1;
+  }
+  .panel {
+    border-right: 0;
+    overflow: visible;
+  }
 }

@@ -67,3 +67,37 @@ export function riskSegments(coords: LonLat[], checkpoints: Checkpoint[], routeM
   }
   return segments
 }
+
+/** The point `mile` route-miles along a drawn line whose real length is `routeMiles`. */
+export function pointAtMile(coords: LonLat[], routeMiles: number, mile: number): LonLat {
+  const cum = cumulativeMiles(coords)
+  const scale = routeMiles > 0 ? cum[cum.length - 1]! / routeMiles : 0
+  return pointAt(coords, cum, Math.max(0, Math.min(routeMiles, mile)) * scale).point
+}
+
+/**
+ * Where the truck is at `timeMs`, interpolating between checkpoint ETAs.
+ * Before departure it waits at the start; after arrival it is at the destination.
+ */
+export function truckMileAt(
+  checkpoints: Checkpoint[],
+  timeMs: number,
+): { mile: number; state: 'waiting' | 'driving' | 'arrived' } {
+  const first = checkpoints[0]
+  const last = checkpoints[checkpoints.length - 1]
+  if (!first || !last) return { mile: 0, state: 'waiting' }
+  if (timeMs <= Date.parse(first.eta))
+    return { mile: first.mile, state: timeMs < Date.parse(first.eta) ? 'waiting' : 'driving' }
+  if (timeMs >= Date.parse(last.eta)) return { mile: last.mile, state: 'arrived' }
+  for (let i = 1; i < checkpoints.length; i++) {
+    const a = checkpoints[i - 1]!
+    const b = checkpoints[i]!
+    const ta = Date.parse(a.eta)
+    const tb = Date.parse(b.eta)
+    if (timeMs < tb) {
+      const f = tb > ta ? (timeMs - ta) / (tb - ta) : 1
+      return { mile: a.mile + f * (b.mile - a.mile), state: 'driving' }
+    }
+  }
+  return { mile: last.mile, state: 'arrived' }
+}

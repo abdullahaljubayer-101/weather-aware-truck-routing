@@ -16,6 +16,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 import type { Checkpoint, PlanResponse, PlannedRoute } from '../api/types'
 import { riskSegments } from '../lib/geometry'
+import { heatColorExpression, heatmapFeatures, heatOpacityExpression } from '../lib/heatmap'
 import { checkpointPopup } from '../lib/popup'
 import { levelColorExpression } from '../lib/risk'
 
@@ -35,6 +36,11 @@ interface Props {
   selectedId: string | null
   onSelectRoute: (routeId: string) => void
   focus: CheckpointFocus | null
+  /** Forecast hour shown by the heatmap, 0–48 after departure. */
+  hour: number
+  heatVisible: boolean
+  /** Where the selected route's truck is at `hour`, or null. */
+  truck: [number, number] | null
 }
 
 type FC = GeoJSON.FeatureCollection
@@ -77,9 +83,24 @@ function buildData(plan: PlanResponse) {
 }
 
 function addLayers(map: MapLibreMap) {
-  for (const id of ['route-lines', 'route-segments', 'checkpoints', 'route-labels']) {
+  for (const id of ['heatmap', 'route-lines', 'route-segments', 'checkpoints', 'route-labels']) {
     map.addSource(id, { type: 'geojson', data: empty })
   }
+  // Heatmap under the basemap's place labels so town names stay readable.
+  const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id
+  map.addLayer(
+    {
+      id: 'heatmap',
+      type: 'fill',
+      source: 'heatmap',
+      paint: {
+        'fill-color': heatColorExpression(0) as never,
+        'fill-opacity': heatOpacityExpression(0) as never,
+        'fill-antialias': false,
+      },
+    },
+    firstLabel,
+  )
   map.addLayer({
     id: 'route-casing',
     type: 'line',
@@ -157,11 +178,12 @@ function webglAvailable(): boolean {
   }
 }
 
-export default function MapView({ plan, selectedId, onSelectRoute, focus }: Props) {
+export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, heatVisible, truck }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const popupRef = useRef<Popup | null>(null)
   const markersRef = useRef<Marker[]>([])
+  const truckRef = useRef<Marker | null>(null)
   const planRef = useRef(plan)
   const onSelectRef = useRef(onSelectRoute)
   const [ready, setReady] = useState(false)
@@ -250,6 +272,7 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus }: Prop
     ;(map.getSource('route-segments') as GeoJSONSource).setData(data.segments)
     ;(map.getSource('checkpoints') as GeoJSONSource).setData(data.points)
     ;(map.getSource('route-labels') as GeoJSONSource).setData(data.labels)
+    ;(map.getSource('heatmap') as GeoJSONSource).setData(plan ? heatmapFeatures(plan.heatmap) : empty)
     if (!plan) return
     const first = plan.routes[0]!.geometry.coordinates
     const start = first[0]!
@@ -260,14 +283,48 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus }: Prop
     ]
     const bounds = new LngLatBounds(start, start)
     for (const r of plan.routes) for (const c of r.geometry.coordinates) bounds.extend(c)
-    const narrow = map.getContainer().clientWidth < 600
-    map.fitBounds(bounds, { padding: narrow ? 30 : 70, duration: 600 })
+    // Side-by-side layout (same breakpoint as the CSS): the forecast panel floats over the top of
+    // the map, so keep the routes clear of it. Stacked layout: the panel sits below the map.
+    const floatingPanel = window.matchMedia('(min-width: 861px)').matches
+    const padding = floatingPanel ? { top: 190, bottom: 50, left: 60, right: 70 } : 30
+    map.fitBounds(bounds, { padding, duration: 600 })
   }, [plan, ready])
 
   useEffect(() => {
     const map = mapRef.current
     if (map && ready && selectedId) applySelection(map, selectedId)
   }, [selectedId, ready, plan])
+
+  // Slider: swap which hourly property the fill reads. No data is re-uploaded.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    map.setPaintProperty('heatmap', 'fill-color', heatColorExpression(hour) as never)
+    map.setPaintProperty('heatmap', 'fill-opacity', heatOpacityExpression(hour) as never)
+  }, [hour, ready])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (map && ready) map.setLayoutProperty('heatmap', 'visibility', heatVisible ? 'visible' : 'none')
+  }, [heatVisible, ready])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    if (!truck) {
+      truckRef.current?.remove()
+      truckRef.current = null
+      return
+    }
+    if (!truckRef.current) {
+      const el = document.createElement('div')
+      el.className = 'truck-marker'
+      el.title = 'Truck position at the selected hour'
+      truckRef.current = new Marker({ element: el }).setLngLat(truck).addTo(map)
+    } else {
+      truckRef.current.setLngLat(truck)
+    }
+  }, [truck, ready])
 
   useEffect(() => {
     const map = mapRef.current

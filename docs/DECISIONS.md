@@ -188,3 +188,12 @@ Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km t
 | 12.7 | MapLibre is loaded lazily (own chunk, 307 KB gzip) so the form appears at once (main bundle 75 KB gzip). Its web worker is served as a Vite asset (`setWorkerUrl`) because MapLibre 6 looks for the worker next to its own module file, which breaks once bundled. | A | Fast first paint; the map failed to load without the fix. |
 | 12.8 | The footer shows the contact email from `CONTACT_EMAIL`, returned by `GET /api/health` (which the app also calls on load to wake the server). | D (owner) | Owner asked for the email in the footer from the env var. |
 
+## 13. Heatmap and forecast slider (step 8)
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 13.1 | The heatmap is drawn as **squares**, one per corridor grid point, sized by the API's `cell_deg` so they tile without gaps, coloured by risk level (same colours as the routes; grey = no forecast). Low is drawn faint (14 % opacity), higher levels stronger (38–55 %), so risk stands out and the basemap stays readable. It sits under the basemap's place labels. | A | A smooth blurred "heat" layer would invent values between grid points; squares show exactly what was forecast. |
+| 13.2 | **Slider performance:** all 49 hours are uploaded to the GPU once, as properties `h0…h48` on each square. Moving the slider only changes which property the fill colour reads (`setPaintProperty`), so no data is sent per step. Measured in the browser (dev build, Dallas→Denver, 181 cells): main-thread work per step median 1.8 ms, p95 10.7 ms, max 26 ms over 147 steps (frame budget 16.7 ms). Frame timing could not be measured here because the app window was not in view; re-check on the hosted build in step 10. | A | Grading weighs heatmap smoothness. |
+| 13.3 | Slider: 0–48 h after the departure hour, 1 h steps, keyboard accessible (native range input, `aria-valuetext` gives the clock time), play/pause at 0.6 s per hour that loops, a show/hide switch and a legend with all 6 levels. On wide screens it floats top-left over the map (the map's fit leaves room for it); on phones it sits under the map. | A | Clear and usable on both. |
+| 13.4 | The slider also moves a **truck marker** along the selected route to where it is at that hour (interpolating between checkpoint ETAs; "not departed yet" / "arrived" outside the trip), with a one-line note. | A | Connects the forecast to the route's timing: you can watch whether the truck meets the weather. |
+

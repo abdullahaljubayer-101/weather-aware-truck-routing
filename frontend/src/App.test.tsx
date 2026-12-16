@@ -51,6 +51,14 @@ describe('App', () => {
     expect(screen.getByText('Route A checkpoints (3)')).toBeInTheDocument()
     expect(screen.getByText(/Planned in 2.1 s \(routing 1.2 s, weather 0.8 s\)/)).toBeInTheDocument()
 
+    // The forecast slider moves the selected route's truck along its checkpoint ETAs.
+    const slider = screen.getByRole('slider', { name: 'Forecast hour after departure' })
+    expect(screen.getByText('Route A: truck at mile 0 of 20 mi.')).toBeInTheDocument()
+    fireEvent.change(slider, { target: { value: '1' } })
+    expect(screen.getByText('Route A: truck at mile 10 of 20 mi.')).toBeInTheDocument()
+    fireEvent.change(slider, { target: { value: '5' } })
+    expect(screen.getByText('Route A: arrived.')).toBeInTheDocument()
+
     const body = JSON.parse(String(fetchMock.mock.calls.find((c) => c[0].endsWith('/api/plan'))![1]!.body))
     expect(body).toMatchObject({
       origin: { label: 'Chicago, Illinois' },

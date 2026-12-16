@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeCheckpoint } from '../test/plan'
-import { cumulativeMiles, haversineMi, riskSegments, sliceLine } from './geometry'
+import { cumulativeMiles, haversineMi, pointAtMile, riskSegments, sliceLine, truckMileAt } from './geometry'
 
 const LINE: [number, number][] = Array.from({ length: 11 }, (_, i) => [-90 + i * 0.1, 40])
 
@@ -38,5 +38,31 @@ describe('geometry', () => {
 
   it('returns nothing for empty input', () => {
     expect(riskSegments([], [], 10)).toEqual([])
+  })
+})
+
+describe('truck position along a route', () => {
+  const t = (h: number) => new Date(Date.UTC(2026, 11, 16, 12) + h * 3_600_000).toISOString()
+  const cps = [
+    makeCheckpoint(0, 0, 'low', { eta: t(0) }),
+    makeCheckpoint(1, 60, 'low', { eta: t(1) }),
+    makeCheckpoint(2, 100, 'low', { eta: t(3) }),
+  ]
+
+  it('interpolates the mile between checkpoint ETAs', () => {
+    expect(truckMileAt(cps, Date.parse(t(0.5)))).toEqual({ mile: 30, state: 'driving' })
+    expect(truckMileAt(cps, Date.parse(t(2)))).toEqual({ mile: 80, state: 'driving' })
+  })
+
+  it('waits before departure and stops at the destination', () => {
+    expect(truckMileAt(cps, Date.parse(t(-1)))).toEqual({ mile: 0, state: 'waiting' })
+    expect(truckMileAt(cps, Date.parse(t(5)))).toEqual({ mile: 100, state: 'arrived' })
+  })
+
+  it('maps a route mile onto the drawn line', () => {
+    const total = cumulativeMiles(LINE).at(-1)!
+    // Real route 2x longer than the drawn line: route mile 50 of 100 is the middle.
+    expect(pointAtMile(LINE, total * 2, total)[0]).toBeCloseTo(-89.5, 6)
+    expect(pointAtMile(LINE, total, total * 9)).toEqual(LINE.at(-1)) // clamped to the end
   })
 })

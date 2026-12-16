@@ -1,9 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, getHealth, planTrip } from './api/client'
 import type { PlanRequest, PlanResponse } from './api/types'
+import { HeatmapControls } from './components/HeatmapControls'
 import type { CheckpointFocus } from './components/MapView'
 import { RoutePanel } from './components/RoutePanel'
 import { TripForm, type FieldErrors } from './components/TripForm'
+import { formatMiles } from './lib/format'
+import { pointAtMile, truckMileAt } from './lib/geometry'
 
 // MapLibre is the largest dependency; load it after the form is on screen.
 const MapView = lazy(() => import('./components/MapView'))
@@ -31,6 +34,8 @@ export default function App() {
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
   const [contact, setContact] = useState<string | null>(null)
   const [apiDown, setApiDown] = useState(false)
+  const [hour, setHour] = useState(0)
+  const [heatVisible, setHeatVisible] = useState(true)
   const inFlight = useRef<AbortController | null>(null)
 
   // Wakes the API (serverless cold start) while the user fills the form.
@@ -55,6 +60,7 @@ export default function App() {
       setApiDown(false)
       setSelectedId(plan.recommendation.route_id)
       setFocus(null)
+      setHour(0)
       setState({ kind: 'done', plan })
     } catch (e) {
       if (controller.signal.aborted) return
@@ -64,6 +70,22 @@ export default function App() {
   }
 
   const plan = state.kind === 'done' ? state.plan : null
+  const selectedRoute = plan?.routes.find((r) => r.id === selectedId) ?? null
+
+  // Where the selected route's truck is at the slider's hour (from the checkpoint ETAs).
+  const truck = useMemo(() => {
+    if (!plan || !selectedRoute) return null
+    const at = Date.parse(plan.heatmap.start_time) + hour * 3_600_000
+    const { mile, state } = truckMileAt(selectedRoute.checkpoints, at)
+    const point = pointAtMile(selectedRoute.geometry.coordinates, selectedRoute.distance_mi, mile)
+    const note =
+      state === 'waiting'
+        ? `${selectedRoute.label}: not departed yet.`
+        : state === 'arrived'
+          ? `${selectedRoute.label}: arrived.`
+          : `${selectedRoute.label}: truck at mile ${formatMiles(mile).replace(' mi', '')} of ${formatMiles(selectedRoute.distance_mi)}.`
+    return { point, note }
+  }, [plan, selectedRoute, hour])
 
   return (
     <div className="layout">
@@ -115,10 +137,30 @@ export default function App() {
         </footer>
       </aside>
       <main className="map-area">
-        <Suspense fallback={<div className="map-placeholder">Loading map…</div>}>
-          <MapView plan={plan} selectedId={selectedId} onSelectRoute={setSelectedId} focus={focus} />
-        </Suspense>
-        {state.kind === 'loading' && <div className="map-busy" aria-hidden="true" />}
+        <div className="map-box">
+          <Suspense fallback={<div className="map-placeholder">Loading map…</div>}>
+            <MapView
+              plan={plan}
+              selectedId={selectedId}
+              onSelectRoute={setSelectedId}
+              focus={focus}
+              hour={hour}
+              heatVisible={heatVisible}
+              truck={truck?.point ?? null}
+            />
+          </Suspense>
+          {state.kind === 'loading' && <div className="map-busy" aria-hidden="true" />}
+        </div>
+        {plan && (
+          <HeatmapControls
+            heatmap={plan.heatmap}
+            hour={hour}
+            onHour={setHour}
+            visible={heatVisible}
+            onVisible={setHeatVisible}
+            truckNote={truck?.note ?? null}
+          />
+        )}
       </main>
     </div>
   )

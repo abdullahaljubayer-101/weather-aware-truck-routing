@@ -162,6 +162,11 @@ def plan_trip(req: TripRequest, *, now: datetime | None = None) -> TripPlan:
     )
 
     warnings = list(routing.warnings)
+    if all(r.route.distance_mi < req.spacing_mi for r in routes):
+        warnings.append(
+            f"This trip is shorter than the {req.spacing_mi}-mile check spacing, so the weather is "
+            "checked at the start and at the destination only."
+        )
     for r in routes:
         if r.summary.unknown_mi > 0:
             warnings.append(

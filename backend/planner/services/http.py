@@ -61,12 +61,20 @@ def request_json(
     try:
         response = client.request(method, url, **kwargs)
     except httpx.TimeoutException as exc:
-        raise UpstreamTimeout(f"{provider} did not answer in time.") from exc
+        raise UpstreamTimeout(f"{provider} did not answer in time. Please try again in a minute.") from exc
     except httpx.HTTPError as exc:
-        raise UpstreamUnavailable(f"Could not reach {provider}.") from exc
+        raise UpstreamUnavailable(f"{provider} could not be reached. Please try again in a minute.") from exc
 
-    if response.status_code == 429 or response.status_code >= 500:
-        raise UpstreamUnavailable(f"{provider} is busy or down (HTTP {response.status_code}).")
+    if response.status_code == 429:
+        raise UpstreamUnavailable(
+            f"{provider} is getting too many requests right now (rate limit). "
+            "Please wait a minute and try again."
+        )
+    if response.status_code >= 500:
+        raise UpstreamUnavailable(
+            f"{provider} is down or overloaded right now (HTTP {response.status_code}). "
+            "Please try again in a minute."
+        )
     if response.status_code not in accept_statuses:
         raise UpstreamError(f"{provider} answered with HTTP {response.status_code}.")
     try:

@@ -12,7 +12,7 @@ from django.core.cache import cache
 from planner.services.errors import UpstreamError
 from planner.services.http import build_client, request_json
 
-PROVIDER = "Photon geocoder"
+PROVIDER = "The place search (Photon)"
 CACHE_TTL_SECONDS = 24 * 60 * 60
 MAX_RESULTS = 6
 # Continental US + Alaska + Hawaii, as minLon,minLat,maxLon,maxLat. Results are also filtered by country.

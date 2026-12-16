@@ -25,7 +25,7 @@ from django.core.cache import cache
 from planner.services.errors import UpstreamError
 from planner.services.http import build_client, request_json
 
-PROVIDER = "Open-Meteo weather"
+PROVIDER = "The weather service (Open-Meteo)"
 HOURLY_VARIABLES = ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall")
 GRID_DEG = 0.02
 BATCH_SIZE = 100

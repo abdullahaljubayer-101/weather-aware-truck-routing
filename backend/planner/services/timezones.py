@@ -16,7 +16,7 @@ from django.core.cache import cache
 from planner.services.errors import UpstreamError
 from planner.services.http import build_client, request_json
 
-PROVIDER = "Open-Meteo"
+PROVIDER = "The time zone lookup (Open-Meteo)"
 CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
 
 

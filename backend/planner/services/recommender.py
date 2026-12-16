@@ -138,12 +138,20 @@ def recommend(candidates: Sequence[Candidate]) -> Recommendation:
     ordered = sorted(candidates, key=rank_key)  # stable: equal keys keep the input order
     best = ordered[0]
     safe = best.summary.no_travel_mi == 0
-    reason = "The only route available." if len(ordered) == 1 else _reason(best, ordered[1])
-    if not safe:
+    if len(ordered) == 1:
         reason = (
-            "No route is safe at this departure time: every route crosses No Travel conditions. "
-            f"Least risky option: {reason}"
+            "This is the only route found."
+            if safe
+            else "No route is safe at this departure time: the only route found crosses No Travel "
+            "conditions. Consider leaving at another time."
         )
+    else:
+        reason = _reason(best, ordered[1])
+        if not safe:
+            reason = (
+                "No route is safe at this departure time: every route crosses No Travel conditions. "
+                f"Least risky option: {reason}"
+            )
     return Recommendation(
         route_id=best.route_id, ranking=[c.route_id for c in ordered], reason=reason, safe_route_exists=safe
     )

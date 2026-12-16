@@ -66,8 +66,13 @@ def _clock() -> float:
 MAX_VARIANT_OFFSET_MI = 150.0
 CACHE_TTL_SECONDS = 6 * 60 * 60  # roads do not change within a day; weather has its own 30 min cache
 
-VALHALLA = "Valhalla routing (FOSSGIS)"
-OSRM = "OSRM routing (demo server)"
+VALHALLA = "The truck routing service (Valhalla)"
+OSRM = "The backup routing service (OSRM)"
+SAME_PLACE_MI = 0.5  # start and destination closer than this are the same place
+NO_ROAD = (
+    "No road connects these two places. They may be separated by water (an island or overseas), "
+    "or a point may be far from any road. Try a town on the same landmass."
+)
 VALHALLA_NO_ROUTE_CODES = {170, 171, 442, 443}  # unreachable / no road near the point / no path
 VALHALLA_DISTANCE_LIMIT_CODE = 154
 
@@ -88,6 +93,7 @@ class RouteOption:
     distance_mi: float
     duration_s: float
     road_names: dict[str, float] = field(default_factory=dict)  # road name -> miles driven on it
+    has_ferry: bool = False  # Valhalla reports this; OSRM is asked for no step details, so False there
     id: str = ""
     label: str = ""
     via: str | None = None
@@ -191,6 +197,7 @@ def parse_valhalla_trip(trip: dict[str, Any]) -> RouteOption:
         distance_mi=distance_mi,
         duration_s=duration_s,
         road_names=dict(names),
+        has_ferry=bool(summary.get("has_ferry", False)),
     )
 
 
@@ -198,7 +205,7 @@ def parse_valhalla_response(status: int, payload: Any) -> list[RouteOption]:
     if status != 200:
         code = payload.get("error_code") if isinstance(payload, dict) else None
         if code in VALHALLA_NO_ROUTE_CODES:
-            raise NoRouteFound("No truck route connects these two places. Try points closer to a road.")
+            raise NoRouteFound(NO_ROAD)
         if code == VALHALLA_DISTANCE_LIMIT_CODE:
             raise _DistanceLimit("Trip too long for the Valhalla public server.")
         raise UpstreamError(f"{VALHALLA} rejected the request (code {code}).")
@@ -268,7 +275,7 @@ def parse_osrm_response(payload: Any) -> list[RouteOption]:
         raise UpstreamError(f"{OSRM} sent an unexpected answer.")
     code = payload.get("code")
     if code in {"NoRoute", "NoSegment"}:
-        raise NoRouteFound("No road route connects these two places. Try points closer to a road.")
+        raise NoRouteFound(NO_ROAD)
     if code != "Ok":
         raise UpstreamError(f"{OSRM} rejected the request ({code}).")
     try:
@@ -347,8 +354,8 @@ def finalize(routes: Sequence[RouteOption]) -> list[RouteOption]:
 
 def plan_routes(origin: Point, destination: Point) -> RoutingResult:
     """Up to three distinct routes, with honest warnings when we had to fall back or generate."""
-    if haversine_mi(origin.as_lonlat(), destination.as_lonlat()) < 0.5:
-        raise NoRouteFound("Origin and destination are the same place (under half a mile apart).")
+    if haversine_mi(origin.as_lonlat(), destination.as_lonlat()) < SAME_PLACE_MI:
+        raise NoRouteFound("The start and the destination are the same place (under half a mile apart).")
 
     key = (
         "routes:"
@@ -382,9 +389,20 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
                 "and drive times may be optimistic."
             )
         fetch = fetch_osrm
-        primary = fetch_osrm(
-            [origin, destination], alternates=TARGET_ROUTES - 1, timeout=FALLBACK_TIMEOUT_SECONDS
-        )
+        try:
+            primary = fetch_osrm(
+                [origin, destination], alternates=TARGET_ROUTES - 1, timeout=FALLBACK_TIMEOUT_SECONDS
+            )
+        except NoRouteFound:
+            raise
+        except ServiceError as backup_exc:
+            if isinstance(exc, _DistanceLimit):
+                raise
+            # Keep the error class (timeout / unavailable) so the client knows a retry may help.
+            raise type(backup_exc)(
+                "Neither routing service is answering right now (the truck router and its OSRM "
+                "backup). Please try again in a minute."
+            ) from backup_exc
 
     kept: list[RouteOption] = []
     out_of_time = False
@@ -429,13 +447,25 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
                 f"The routing service is slow right now, so only {len(kept)} route(s) are shown. "
                 "Try again in a minute for more options."
             )
+        elif len(kept) == 1:
+            warnings.append(
+                "Only one sensible route was found: every other option was much slower, doubled back "
+                "on itself or matched this route."
+            )
         elif len(kept) < TARGET_ROUTES:
             warnings.append(
-                f"Only {len(kept)} distinct route(s) exist that are not much slower than the fastest one "
+                f"Only {len(kept)} distinct routes exist that are not much slower than the fastest one "
                 "and do not double back on themselves."
             )
 
-    result = RoutingResult(routes=finalize(kept), warnings=warnings)
+    routes = finalize(kept)
+    for r in routes:
+        if r.has_ferry:
+            warnings.append(
+                f"{r.label} includes a ferry crossing. Its time is the router's estimate and does not "
+                "include sailing schedules or waiting at the terminal."
+            )
+    result = RoutingResult(routes=routes, warnings=warnings)
     if not (len(kept) < TARGET_ROUTES and out_of_time):  # a short answer from a slow moment is not cached
         cache.set(key, result, CACHE_TTL_SECONDS)
     return result

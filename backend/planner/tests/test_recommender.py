@@ -130,7 +130,7 @@ def test_route_with_only_unknown_weather_ranks_after_known_ones_on_average() -> 
 def test_single_route() -> None:
     rec = recommend([cand("a", [(100, L)])])
     assert rec.route_id == "a"
-    assert rec.reason == "The only route available."
+    assert rec.reason == "This is the only route found."
 
 
 def test_no_routes_is_an_error() -> None:

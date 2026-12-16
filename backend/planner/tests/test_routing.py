@@ -185,7 +185,7 @@ def test_duplicate_routes_are_dropped() -> None:
     )
     result = plan_routes(DALLAS, FORT_WORTH)
     assert len(result.routes) == 1
-    assert any("Only 1 distinct route" in w for w in result.warnings)
+    assert any("Only one sensible route was found" in w for w in result.warnings)
 
 
 @respx.mock

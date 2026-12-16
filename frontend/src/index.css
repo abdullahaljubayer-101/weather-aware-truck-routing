@@ -239,9 +239,10 @@ input {
   background: #e0f2f1;
 }
 
-.place-list .place-hint {
+.place-status {
+  margin: 0;
   color: var(--muted);
-  cursor: default;
+  font-size: 0.8rem;
 }
 
 /* ---------- status ---------- */

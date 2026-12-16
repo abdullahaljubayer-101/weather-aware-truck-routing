@@ -159,7 +159,7 @@ describe('App', () => {
     })
     render(<App />)
     await planExample()
-    expect(screen.getByRole('status')).toHaveTextContent('Finding routes')
+    expect(screen.getByText(/Finding routes/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(signal?.aborted).toBe(true)
     expect(screen.queryByText(/Finding routes/)).toBeNull()

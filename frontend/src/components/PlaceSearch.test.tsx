@@ -79,7 +79,9 @@ describe('PlaceSearch', () => {
     )
     const { unmount } = render(<PlaceSearch label="To" value={null} onChange={() => {}} />)
     await typeAndWait(screen.getByRole('combobox'), 'Nowhereville')
-    expect(screen.getByText('No US place found.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No US place matches “Nowhereville”. Check the spelling, or try a nearby city.',
+    )
     unmount()
 
     vi.stubGlobal(
@@ -88,7 +90,49 @@ describe('PlaceSearch', () => {
     )
     render(<PlaceSearch label="To" value={null} onChange={() => {}} />)
     await typeAndWait(screen.getByRole('combobox'), 'Denver')
-    expect(screen.getByText(/Place search is unavailable/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Place search is not answering right now. Try again in a minute.',
+    )
+  })
+
+  it('asks for 3 letters before searching', async () => {
+    const fetchMock = vi.fn(() => respond({ results: PLACES }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<PlaceSearch label="To" value={null} onChange={() => {}} />)
+    await typeAndWait(screen.getByRole('combobox'), 'Sp')
+    expect(screen.getByRole('status')).toHaveTextContent('Type at least 3 letters.')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('says so when the place search is slow, and still shows the answer when it comes', async () => {
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((r) => (answer = r))),
+    )
+    render(<PlaceSearch label="To" value={null} onChange={() => {}} />)
+    const input = screen.getByRole('combobox')
+    await typeAndWait(input, 'Springfield')
+    expect(screen.getByRole('status')).toHaveTextContent('Searching…')
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Still searching… the place search is slow right now.',
+    )
+    await act(async () => answer(new Response(JSON.stringify({ results: PLACES }))))
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('links the hint to the input for screen readers, and lists only real options', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => respond({ results: [] })),
+    )
+    render(<PlaceSearch label="To" value={null} onChange={() => {}} />)
+    const input = screen.getByRole('combobox')
+    await typeAndWait(input, 'Nowhereville')
+    expect(input).toHaveAccessibleDescription(/No US place matches/)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
   it('clears the chosen place when the user edits the text', async () => {

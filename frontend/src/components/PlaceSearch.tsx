@@ -4,6 +4,8 @@ import type { Place } from '../api/types'
 
 const DEBOUNCE_MS = 300
 const MIN_CHARS = 3
+/** After this long without an answer, say the search is slow (it keeps going). */
+export const SLOW_SEARCH_MS = 3000
 
 interface Props {
   label: string
@@ -22,6 +24,7 @@ export function PlaceSearch({ label, value, onChange, error, placeholder }: Prop
   const [found, setFound] = useState<{ query: string; places: Place[]; failed: boolean } | null>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
+  const [slowQuery, setSlowQuery] = useState<string | null>(null)
 
   // The parent set a place (e.g. an example trip): show its label. Adjusting state during
   // render is React's recommended way to follow a prop.
@@ -43,6 +46,12 @@ export function PlaceSearch({ label, value, onChange, error, placeholder }: Prop
         : results.length
           ? 'idle'
           : 'empty'
+
+  useEffect(() => {
+    if (status !== 'loading') return
+    const timer = window.setTimeout(() => setSlowQuery(query), SLOW_SEARCH_MS)
+    return () => window.clearTimeout(timer)
+  }, [status, query])
 
   useEffect(() => {
     if (!searching) return
@@ -87,9 +96,23 @@ export function PlaceSearch({ label, value, onChange, error, placeholder }: Prop
     }
   }
 
-  const showList =
-    open && (results.length > 0 || status === 'loading' || status === 'empty' || status === 'error')
+  const tooShort = query.length > 0 && query.length < MIN_CHARS && query !== value?.label
+  const showList = open && results.length > 0
+  const hint = !open
+    ? null
+    : tooShort
+      ? `Type at least ${MIN_CHARS} letters.`
+      : status === 'loading' && results.length === 0
+        ? slowQuery === query
+          ? 'Still searching… the place search is slow right now.'
+          : 'Searching…'
+        : status === 'empty'
+          ? `No US place matches “${query}”. Check the spelling, or try a nearby city.`
+          : status === 'error'
+            ? 'Place search is not answering right now. Try again in a minute.'
+            : null
   const errorId = `${id}-error`
+  const hintId = `${id}-hint`
 
   return (
     <div className="field place-search">
@@ -106,7 +129,7 @@ export function PlaceSearch({ label, value, onChange, error, placeholder }: Prop
         aria-controls={listId}
         aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={[hint ? hintId : '', error ? errorId : ''].filter(Boolean).join(' ') || undefined}
         value={text}
         onChange={(e) => {
           setText(e.target.value)
@@ -122,9 +145,6 @@ export function PlaceSearch({ label, value, onChange, error, placeholder }: Prop
       />
       {showList && (
         <ul id={listId} role="listbox" className="place-list" aria-label={`${label} suggestions`}>
-          {status === 'loading' && results.length === 0 && <li className="place-hint">Searching…</li>}
-          {status === 'empty' && <li className="place-hint">No US place found.</li>}
-          {status === 'error' && <li className="place-hint">Place search is unavailable. Try again.</li>}
           {results.map((place, i) => (
             <li
               key={`${place.lat},${place.lon}`}
@@ -144,6 +164,9 @@ export function PlaceSearch({ label, value, onChange, error, placeholder }: Prop
           ))}
         </ul>
       )}
+      <p id={hintId} className="place-status" role="status">
+        {hint}
+      </p>
       {error && (
         <p id={errorId} className="field-error">
           {error}

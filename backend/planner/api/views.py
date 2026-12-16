@@ -37,7 +37,9 @@ class GeocodeView(APIView):
         serializer = GeocodeQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         places = search_places(serializer.validated_data["q"])
-        return Response({"results": [asdict(p) for p in places]})
+        # `timezone` only when known, so clients can tell "unknown" from a value.
+        results = [{k: v for k, v in asdict(p).items() if v is not None} for p in places]
+        return Response({"results": results})
 
 
 class TimezoneView(APIView):

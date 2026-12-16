@@ -223,9 +223,10 @@ def test_weather_timeout_is_a_504_with_plain_words(client: Client) -> None:
 
 
 @respx.mock
-def test_place_search_rate_limit_names_the_service() -> None:
+def test_place_search_rate_limited_with_its_backup_down_says_so() -> None:
     respx.get(url__regex=r"https://photon\.komoot\.io/api.*").mock(return_value=httpx.Response(429))
-    with pytest.raises(UpstreamUnavailable, match=r"^The place search \(Photon\) is getting too many"):
+    respx.get(url__regex=r"https://geocoding-api\.open-meteo\.com/.*").mock(return_value=httpx.Response(503))
+    with pytest.raises(UpstreamUnavailable, match=r"^Neither place search is answering right now"):
         search_places("Denverr")
 
 

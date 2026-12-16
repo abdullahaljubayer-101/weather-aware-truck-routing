@@ -1,13 +1,45 @@
 import httpx
 import pytest
 import respx
+from django.core.cache import cache
 from django.test import Client
 
 from planner.services.errors import UpstreamError
-from planner.services.geocoding import parse_photon, search_places
+from planner.services.geocoding import (
+    BOTH_DOWN,
+    FALLBACK_CACHE_TTL_SECONDS,
+    Place,
+    parse_open_meteo,
+    parse_photon,
+    search_places,
+)
 from planner.tests.helpers import load_fixture
 
 PHOTON = "https://photon.komoot.io/api/"
+BACKUP = "https://geocoding-api.open-meteo.com/v1/search"
+DENVER = {
+    "results": [
+        {
+            "name": "Denver",
+            "admin1": "Colorado",
+            "country_code": "US",
+            "latitude": 39.73915,
+            "longitude": -104.9847,
+            "timezone": "America/Denver",
+        },
+        {
+            "name": "Denver",
+            "admin1": "Pennsylvania",
+            "country_code": "US",
+            "latitude": 40.233,
+            "longitude": -76.137,
+            "timezone": "America/New_York",
+        },
+        {"name": "Denver", "admin1": "Colorado", "country_code": "US", "latitude": 39.7, "longitude": -105.0},
+        {"name": "Denver City", "country_code": "CA", "latitude": 50.0, "longitude": -100.0},
+        {"name": "Broken"},
+    ]
+}
 
 
 def test_parse_recorded_photon_answer_keeps_unique_us_places() -> None:
@@ -79,16 +111,75 @@ def test_geocode_endpoint_validates_the_query(client: Client) -> None:
 
 
 @respx.mock
-def test_geocode_endpoint_reports_provider_outage(client: Client) -> None:
+def test_geocode_endpoint_reports_an_outage_of_both_searches(client: Client) -> None:
     respx.get(PHOTON).mock(return_value=httpx.Response(503))
+    respx.get(BACKUP).mock(return_value=httpx.Response(502))
     response = client.get("/api/geocode", {"q": "springfield"})
     assert response.status_code == 503
-    assert response.json()["error"]["code"] == "upstream_unavailable"
+    assert response.json()["error"] == {
+        "code": "upstream_unavailable",
+        "message": BOTH_DOWN,
+        "fields": {},
+    }
 
 
 @respx.mock
 def test_geocode_endpoint_reports_timeouts(client: Client) -> None:
     respx.get(PHOTON).mock(side_effect=httpx.ReadTimeout("slow"))
+    respx.get(BACKUP).mock(side_effect=httpx.ReadTimeout("slow"))
     response = client.get("/api/geocode", {"q": "springfield"})
     assert response.status_code == 504
     assert response.json()["error"]["code"] == "upstream_timeout"
+
+
+def test_parse_open_meteo_keeps_unique_us_places_with_their_zones() -> None:
+    assert parse_open_meteo(DENVER) == [
+        Place("Denver, Colorado", 39.73915, -104.9847, "America/Denver"),
+        Place("Denver, Pennsylvania", 40.233, -76.137, "America/New_York"),
+    ]
+    assert parse_open_meteo({"generationtime_ms": 0.5}) == []  # no "results" key: nothing matched
+    with pytest.raises(UpstreamError):
+        parse_open_meteo(["not", "an", "object"])
+
+
+@pytest.mark.parametrize(
+    "photon_failure",
+    [httpx.Response(503), httpx.Response(429), httpx.ReadTimeout("slow"), httpx.ConnectError("refused")],
+)
+@respx.mock
+def test_a_slow_or_down_photon_falls_back_to_open_meteo(
+    client: Client, photon_failure: httpx.Response | Exception
+) -> None:
+    if isinstance(photon_failure, httpx.Response):
+        respx.get(PHOTON).mock(return_value=photon_failure)
+    else:
+        respx.get(PHOTON).mock(side_effect=photon_failure)
+    backup = respx.get(BACKUP).mock(return_value=httpx.Response(200, json=DENVER))
+    response = client.get("/api/geocode", {"q": "Denver"})
+    assert response.status_code == 200
+    assert response.json()["results"][0] == {
+        "label": "Denver, Colorado",
+        "lat": 39.73915,
+        "lon": -104.9847,
+        "timezone": "America/Denver",
+    }
+    assert backup.calls.last.request.url.params["countryCode"] == "US"
+    assert backup.calls.last.request.url.params["name"] == "denver"
+
+
+@respx.mock
+def test_photon_answers_carry_no_timezone_key(client: Client) -> None:
+    respx.get(PHOTON).mock(return_value=httpx.Response(200, json=load_fixture("photon_springfield.json")))
+    results = client.get("/api/geocode", {"q": "springfield"}).json()["results"]
+    assert results
+    assert all("timezone" not in r for r in results)
+
+
+@respx.mock
+def test_backup_answers_are_cached_for_an_hour_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    respx.get(PHOTON).mock(return_value=httpx.Response(503))
+    respx.get(BACKUP).mock(return_value=httpx.Response(200, json=DENVER))
+    ttls: list[int] = []
+    monkeypatch.setattr(cache, "set", lambda key, value, ttl: ttls.append(ttl))
+    search_places("Denver")
+    assert ttls == [FALLBACK_CACHE_TTL_SECONDS]

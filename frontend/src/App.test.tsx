@@ -1,12 +1,16 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { makePlan } from './test/plan'
+import { encodeTrip } from './lib/share'
+import { makePlan, makeRequest } from './test/plan'
 
 // MapLibre needs WebGL, which jsdom lacks; the map is checked in a real browser instead.
 vi.mock('./components/MapView', () => ({ default: () => <div data-testid="map" /> }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/') // a plan writes the trip into the address
+})
 
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }))
 
@@ -192,6 +196,48 @@ describe('App', () => {
     expect(await screen.findByText(/The trip details have changed since this plan/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Load weight (lb)'), { target: { value: '45000' } })
     expect(screen.queryByText(/The trip details have changed/)).toBeNull() // back to what was planned
+  })
+
+  it('puts the planned trip in the address, and a link with a trip plans it on open', async () => {
+    const fetchMock = stubApi(() => json(makePlan()))
+    const { unmount } = render(<App />)
+    await planExample()
+    await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')
+    const link = window.location.search
+    expect(link).toContain('from=Chicago%2C+Illinois')
+    unmount()
+
+    fetchMock.mockClear()
+    render(<App />) // as if the link was opened in a new tab
+    expect(await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')).toBeInTheDocument()
+    const plans = fetchMock.mock.calls.filter((c) => c[0].endsWith('/api/plan'))
+    expect(plans).toHaveLength(1)
+    expect(JSON.parse(String(plans[0]![1]!.body))).toMatchObject({
+      origin: { label: 'Chicago, Illinois' },
+      destination: { label: 'Minneapolis, Minnesota' },
+    })
+    expect(screen.getByLabelText('From')).toHaveValue('Chicago, Illinois')
+  })
+
+  it('fills the form but asks for a new time when a shared trip has already left', () => {
+    const fetchMock = stubApi(() => json(makePlan()))
+    const old = makeRequest({ departure_time: new Date(Date.now() - 3 * 3_600_000).toISOString() })
+    window.history.replaceState(null, '', `/?${encodeTrip(old)}`)
+    render(<App />)
+    expect(screen.getByText(/This shared trip left .*, which has passed/)).toBeInTheDocument()
+    expect(screen.getByLabelText('To')).toHaveValue('Minneapolis, Minnesota')
+    expect(fetchMock.mock.calls.filter((c) => c[0].endsWith('/api/plan'))).toHaveLength(0)
+  })
+
+  it('copies the link to the trip', async () => {
+    stubApi(() => json(makePlan()))
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    render(<App />)
+    await planExample()
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link to this trip' }))
+    expect(await screen.findByText('Link copied.')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('?from=Chicago'))
   })
 
   it('warns when the API cannot be reached on load', async () => {

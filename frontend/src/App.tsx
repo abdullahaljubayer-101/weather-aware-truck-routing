@@ -9,6 +9,7 @@ import { RoutePanel } from './components/RoutePanel'
 import { TripForm, type FieldErrors } from './components/TripForm'
 import { formatClock, formatMiles } from './lib/format'
 import type { HoverTarget } from './lib/hover'
+import { decodeTrip, encodeTrip } from './lib/share'
 import { pointAtMile, truckMileAt } from './lib/geometry'
 import { describeFailure } from './lib/errors'
 import { prefersReducedMotion } from './lib/motion'
@@ -47,6 +48,8 @@ export default function App() {
   const [draftKey, setDraftKey] = useState('')
   const onDraftChange = useCallback((key: string) => setDraftKey(key), [])
   const [hover, setHover] = useState<HoverTarget | null>(null)
+  // A trip opened from a shared link (read once; the address is updated after each plan).
+  const [sharedTrip] = useState(() => decodeTrip(window.location.search))
   const [destZone, setDestZone] = useState<{ plan: PlanResponse; zone: string } | null>(null)
 
   // Wakes the API (serverless cold start) while the user fills the form.
@@ -105,6 +108,8 @@ export default function App() {
       setFocus(null)
       setHour(0)
       setState({ kind: 'done', plan, request, key })
+      // The address now reopens this trip: copy it to share the plan.
+      window.history.replaceState(null, '', `${window.location.pathname}?${encodeTrip(request)}`)
     } catch (e) {
       if (controller.signal.aborted) return
       if (e instanceof ApiError && e.code === 'validation_error') setServerErrors(fieldErrorsFrom(e))
@@ -154,6 +159,7 @@ export default function App() {
           serverErrors={serverErrors}
           onSubmit={submit}
           onDraftChange={onDraftChange}
+          initial={sharedTrip}
         />
         {state.kind === 'error' && (
           <PlanError

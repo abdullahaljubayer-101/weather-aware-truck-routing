@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Checkpoint, PlanRequest, PlanResponse, PlannedRoute, Stop } from '../api/types'
 import { isHovered, type HoverTarget } from '../lib/hover'
 import { formatClock, formatDuration, formatMiles, zoneLabel } from '../lib/format'
@@ -46,6 +46,39 @@ function LevelBadge({ level }: { level: Checkpoint['level'] }) {
 }
 
 const town = (label: string) => label.split(',')[0]!
+
+/** Copies the page address, which reopens this trip (the app keeps it up to date after each plan). */
+function CopyLink() {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  useEffect(() => {
+    if (state === 'idle') return
+    const id = window.setTimeout(() => setState('idle'), 2500)
+    return () => window.clearTimeout(id)
+  }, [state])
+  return (
+    <>
+      <button
+        type="button"
+        className="link-button"
+        onClick={() =>
+          navigator.clipboard
+            .writeText(window.location.href)
+            .then(() => setState('copied'))
+            .catch(() => setState('failed'))
+        }
+      >
+        Copy link to this trip
+      </button>
+      <span role="status" className="copy-status">
+        {state === 'copied'
+          ? ' Link copied.'
+          : state === 'failed'
+            ? ' Copy blocked by the browser: the address bar has the link.'
+            : ''}
+      </span>
+    </>
+  )
+}
 
 export function RoutePanel({
   plan,
@@ -106,7 +139,7 @@ export function RoutePanel({
         {town(trip.origin.label)} → {town(trip.destination.label)} · leaves{' '}
         {formatClock(plan.departure_time, plan.timezone)} · {plan.load_weight_lb.toLocaleString('en-US')} lb ·
         weather every {plan.checkpoint_spacing_mi} mi · rest breaks {plan.rest_breaks ? 'on' : 'off'}. Times
-        are in {zoneLabel(plan.timezone)}, local time at the start.
+        are in {zoneLabel(plan.timezone)}, local time at the start. <CopyLink />
       </p>
 
       {plan.warnings.length > 0 && (

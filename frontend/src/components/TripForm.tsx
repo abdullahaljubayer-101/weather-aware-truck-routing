@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { getTimezone } from '../api/client'
 import type { Place, PlanRequest } from '../api/types'
-import { browserZone, fromZonedInputValue, nextWholeHour, toZonedInputValue, zoneLabel } from '../lib/format'
+import {
+  browserZone,
+  formatClock,
+  fromZonedInputValue,
+  nextWholeHour,
+  toZonedInputValue,
+  zoneLabel,
+} from '../lib/format'
 import { EXAMPLES } from '../lib/examples'
 import { haversineMi } from '../lib/geometry'
 import { PlaceSearch } from './PlaceSearch'
@@ -29,17 +36,34 @@ interface Props {
   /** `key` identifies the form's contents, so the app can tell when results no longer match it. */
   onSubmit: (request: PlanRequest, key: string) => void
   onDraftChange?: (key: string) => void
+  /** A trip from a shared link: fills the form and, if its departure is still ahead, plans it. */
+  initial?: PlanRequest | null
 }
 
-export function TripForm({ busy, serverErrors, onSubmit, onDraftChange }: Props) {
-  const [origin, setOrigin] = useState<Place | null>(null)
-  const [destination, setDestination] = useState<Place | null>(null)
-  const [zone, setZone] = useState<TripZone>(() => ({ name: browserZone(), source: 'viewer' }))
-  const [departure, setDeparture] = useState(() => toZonedInputValue(nextWholeHour(), browserZone()))
-  const [departureEdited, setDepartureEdited] = useState(false)
-  const [load, setLoad] = useState('45000')
-  const [spacing, setSpacing] = useState<Spacing>(25)
-  const [restBreaks, setRestBreaks] = useState(true)
+/** A departure the API accepts: at most 1 hour ago, at most 7 days ahead. */
+function departureInRange(iso: string, now = Date.now()): boolean {
+  const t = Date.parse(iso)
+  return t >= now - HOUR_MS && t <= now + 7 * DAY_MS
+}
+
+export function TripForm({ busy, serverErrors, onSubmit, onDraftChange, initial = null }: Props) {
+  const [shared] = useState(() =>
+    initial ? { trip: initial, current: departureInRange(initial.departure_time) } : null,
+  )
+  const [origin, setOrigin] = useState<Place | null>(initial?.origin ?? null)
+  const [destination, setDestination] = useState<Place | null>(initial?.destination ?? null)
+  const [zone, setZone] = useState<TripZone>(() =>
+    initial ? { name: initial.timezone, source: 'origin' } : { name: browserZone(), source: 'viewer' },
+  )
+  const [departure, setDeparture] = useState(() =>
+    shared?.current
+      ? toZonedInputValue(new Date(shared.trip.departure_time), shared.trip.timezone)
+      : toZonedInputValue(nextWholeHour(), initial?.timezone ?? browserZone()),
+  )
+  const [departureEdited, setDepartureEdited] = useState(Boolean(shared?.current))
+  const [load, setLoad] = useState(initial ? String(initial.load_weight_lb) : '45000')
+  const [spacing, setSpacing] = useState<Spacing>(initial?.checkpoint_spacing_mi ?? 25)
+  const [restBreaks, setRestBreaks] = useState(initial?.rest_breaks ?? true)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [mountedAt] = useState(() => Date.now())
   const lookup = useRef<{ controller: AbortController; done: Promise<string> } | null>(null)
@@ -122,6 +146,15 @@ export function TripForm({ busy, serverErrors, onSubmit, onDraftChange }: Props)
     }
   }
 
+  // A shared link with a departure still ahead plans straight away, as if Plan routes was pressed.
+  const autoPlanned = useRef(false)
+  useEffect(() => {
+    if (!shared?.current || autoPlanned.current) return
+    autoPlanned.current = true
+    const { request } = validate(zone.name)
+    if (request) onSubmit(request, draftKey)
+  })
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     // If the origin's zone is still being looked up, wait for it: the departure is read in it.
@@ -144,6 +177,12 @@ export function TripForm({ busy, serverErrors, onSubmit, onDraftChange }: Props)
 
   return (
     <form className="trip-form" onSubmit={submit} noValidate aria-label="Trip details">
+      {shared && !shared.current && (
+        <p className="stale-note" role="status">
+          This shared trip left {formatClock(shared.trip.departure_time, shared.trip.timezone)}, which has
+          passed, so the next hour is filled in. Press Plan routes for the current forecast.
+        </p>
+      )}
       <div className="examples">
         <span>Try:</span>
         {EXAMPLES.map((ex) => (

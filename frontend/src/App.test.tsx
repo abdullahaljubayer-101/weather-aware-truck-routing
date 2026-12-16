@@ -23,7 +23,11 @@ function stubApi(plan: (init?: RequestInit) => Promise<Response>) {
 }
 
 async function planExample() {
-  fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+  fireEvent.click(
+    within(screen.getByRole('form', { name: 'Trip details' })).getByRole('button', {
+      name: 'Chicago → Minneapolis',
+    }),
+  )
   fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
 }
 
@@ -176,7 +180,11 @@ describe('App', () => {
   it('sends one plan request for a double-click', async () => {
     const fetchMock = stubApi(() => new Promise<Response>(() => {}))
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+    fireEvent.click(
+      within(screen.getByRole('form', { name: 'Trip details' })).getByRole('button', {
+        name: 'Chicago → Minneapolis',
+      }),
+    )
     const plan = screen.getByRole('button', { name: 'Plan routes' })
     fireEvent.click(plan)
     fireEvent.click(plan)
@@ -238,6 +246,21 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Copy link to this trip' }))
     expect(await screen.findByText('Link copied.')).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('?from=Chicago'))
+  })
+
+  it('opens on a welcome card whose examples plan in one click', async () => {
+    const fetchMock = stubApi(() => json(makePlan()))
+    render(<App />)
+    const welcome = screen.getByRole('region', { name: 'Pick the safest way through the weather' })
+    fireEvent.click(within(welcome).getByRole('button', { name: 'Dallas → Denver' }))
+    await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')
+    const plans = fetchMock.mock.calls.filter((c) => c[0].endsWith('/api/plan'))
+    expect(plans).toHaveLength(1)
+    const body = JSON.parse(String(plans[0]![1]!.body))
+    expect(body).toMatchObject({ origin: { label: 'Dallas, Texas' }, timezone: 'America/Chicago' })
+    expect(Date.parse(body.departure_time) % 3_600_000).toBe(0) // the next whole hour
+    expect(screen.queryByRole('region', { name: 'Pick the safest way through the weather' })).toBeNull()
+    expect(screen.getByLabelText('From')).toHaveValue('Dallas, Texas')
   })
 
   it('warns when the API cannot be reached on load', async () => {

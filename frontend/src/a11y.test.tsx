@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -27,7 +27,11 @@ describe('accessibility', () => {
     )
     render(<App />)
     expect(await violations()).toEqual([])
-    fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+    fireEvent.click(
+      within(screen.getByRole('form', { name: 'Trip details' })).getByRole('button', {
+        name: 'Chicago → Minneapolis',
+      }),
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
     await screen.findByText(/Planned in/)
     expect(await violations()).toEqual([])

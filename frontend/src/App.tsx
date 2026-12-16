@@ -7,9 +7,11 @@ import type { CheckpointFocus } from './components/MapView'
 import { PlanError, PlanLoading } from './components/PlanStatus'
 import { RoutePanel } from './components/RoutePanel'
 import { TripForm, type FieldErrors } from './components/TripForm'
-import { formatClock, formatMiles } from './lib/format'
+import { formatClock, formatMiles, nextWholeHour } from './lib/format'
 import type { HoverTarget } from './lib/hover'
 import { decodeTrip, encodeTrip } from './lib/share'
+import { EXAMPLES } from './lib/examples'
+import { Welcome } from './components/Welcome'
 import { pointAtMile, truckMileAt } from './lib/geometry'
 import { describeFailure } from './lib/errors'
 import { prefersReducedMotion } from './lib/motion'
@@ -48,8 +50,26 @@ export default function App() {
   const [draftKey, setDraftKey] = useState('')
   const onDraftChange = useCallback((key: string) => setDraftKey(key), [])
   const [hover, setHover] = useState<HoverTarget | null>(null)
-  // A trip opened from a shared link (read once; the address is updated after each plan).
-  const [sharedTrip] = useState(() => decodeTrip(window.location.search))
+  // What the form starts from: a trip from a shared link (read once; the address is updated after
+  // each plan), or an example picked on the welcome card. A new seed remounts the form, which
+  // fills itself and plans when the departure is still ahead.
+  const [seed, setSeed] = useState(() => ({ trip: decodeTrip(window.location.search), n: 0 }))
+  function tryExample(i: number) {
+    const ex = EXAMPLES[i]!
+    const zone = ex.origin.timezone ?? 'UTC'
+    setSeed((s) => ({
+      n: s.n + 1,
+      trip: {
+        origin: ex.origin,
+        destination: ex.destination,
+        departure_time: nextWholeHour().toISOString(),
+        load_weight_lb: 45000,
+        checkpoint_spacing_mi: 25,
+        rest_breaks: true,
+        timezone: zone,
+      },
+    }))
+  }
   const [destZone, setDestZone] = useState<{ plan: PlanResponse; zone: string } | null>(null)
 
   // Wakes the API (serverless cold start) while the user fills the form.
@@ -155,11 +175,12 @@ export default function App() {
           </p>
         )}
         <TripForm
+          key={seed.n}
           busy={state.kind === 'loading'}
           serverErrors={serverErrors}
           onSubmit={submit}
           onDraftChange={onDraftChange}
-          initial={sharedTrip}
+          initial={seed.trip}
         />
         {state.kind === 'error' && (
           <PlanError
@@ -227,6 +248,7 @@ export default function App() {
           </MapErrorBoundary>
           {state.kind === 'loading' && <div className="map-busy" aria-hidden="true" />}
         </div>
+        {state.kind === 'idle' && !seed.trip && <Welcome onTry={tryExample} />}
         {plan && (
           <HeatmapControls
             heatmap={plan.heatmap}

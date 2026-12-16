@@ -938,6 +938,101 @@ tr.stop-row td {
 }
 
 /* ---------- phones: stacked layout (after the base rules so it wins) ---------- */
+/* ---------- welcome card: the first screen, floating over the empty map ---------- */
+.welcome {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(480px, calc(100% - 2rem));
+  padding: 1.4rem 1.5rem 1.2rem;
+  background: rgb(255 255 255 / 0.96);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow:
+    0 20px 45px -20px rgb(15 23 42 / 0.35),
+    0 2px 6px rgb(15 23 42 / 0.06);
+  backdrop-filter: blur(6px);
+}
+
+.welcome h2 {
+  font-size: 1.35rem;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.welcome-steps {
+  margin: 0.85rem 0 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  color: #334155;
+  font-size: 0.92rem;
+}
+
+.welcome-steps li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.welcome-steps strong {
+  color: #0f172a;
+}
+
+.welcome-levels {
+  list-style: none;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.welcome-levels li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.welcome-levels .swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+}
+
+.welcome-try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.button-secondary {
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button-secondary:hover {
+  background: #f0fdfa;
+}
+
+.welcome-note {
+  margin-top: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 @media (max-width: 860px) {
   .map-box {
     position: relative;
@@ -958,6 +1053,18 @@ tr.stop-row td {
   }
   .map-area {
     order: -1;
+  }
+  .welcome {
+    position: static;
+    translate: none;
+    width: auto;
+    border-radius: 0;
+    border-width: 0 0 1px;
+    box-shadow: none;
+    padding: 1rem;
+  }
+  .welcome-steps {
+    font-size: 0.88rem;
   }
   .panel {
     border-right: 0;

@@ -229,9 +229,11 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     map.on('load', () => {
       addLayers(map)
       setReady(true)
-      // On small maps start with the attribution folded into its (i) button; the page footer
-      // carries the same credits in full.
-      if (map.getContainer().clientWidth < 600) {
+      // When the map is short (phone and tablet layout, where it sits above the form) or narrow,
+      // start with the attribution folded into its (i) button so it does not cover the route;
+      // the page footer carries the same credits in full.
+      const stacked = !window.matchMedia('(min-width: 861px)').matches
+      if (stacked || map.getContainer().clientWidth < 600) {
         map
           .getContainer()
           .querySelector('.maplibregl-ctrl-attrib')

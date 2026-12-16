@@ -1,5 +1,7 @@
 # Weather-Aware Truck Routing 🚚🌦️
 
+[![CI](https://github.com/abdullahaljubayer-101/weather-aware-truck-routing/actions/workflows/ci.yml/badge.svg)](https://github.com/abdullahaljubayer-101/weather-aware-truck-routing/actions/workflows/ci.yml)
+
 Plan a truck trip in the US and see which of three routes is safest, based on the forecast at the time the truck actually reaches each part of the road.
 
 🔗 **Live app:** https://weather-aware-truck-routing-eight-swart.vercel.app
@@ -117,6 +119,9 @@ Open http://localhost:5173. In development Vite sends `/api` to Django on port 8
 `CONTACT_EMAIL` in `backend/.env` is optional. When set, it goes in the User-Agent the free providers ask for and in the page footer.
 
 ### ✅ Tests and checks
+
+GitHub Actions runs all of these on every push ([ci.yml](.github/workflows/ci.yml)).
+
 
 ```bash
 cd backend && .venv/bin/ruff format --check . && .venv/bin/ruff check . && .venv/bin/mypy . && .venv/bin/pytest

@@ -132,7 +132,9 @@ describe('TripForm time zone', () => {
     await act(() => vi.advanceTimersByTimeAsync(350))
     fireEvent.keyDown(from, { key: 'Enter' })
     await act(() => vi.advanceTimersByTimeAsync(10))
-    expect(screen.getByText(/Couldn't find the start's time zone, so yours \(.+\) is used\./)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Couldn't find the start's time zone, so yours \(.+\) is used\./),
+    ).toBeInTheDocument()
   })
 
   it('refuses a trip that starts and ends in the same place', async () => {

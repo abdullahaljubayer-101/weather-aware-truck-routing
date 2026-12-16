@@ -321,3 +321,66 @@ def test_variants_with_an_out_and_back_spur_are_rejected() -> None:
     result = plan_routes(DALLAS, FORT_WORTH)
     assert len(result.routes) == 2
     assert not any(r.generated for r in result.routes)
+
+
+def _two_routes_then(variant: Any) -> Any:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if len(json.loads(request.content)["locations"]) == 2:
+            return httpx.Response(
+                200, json=valhalla_response(valhalla_trip(STRAIGHT, 2000), valhalla_trip(NORTH, 2200))
+            )
+        return variant(request)  # type: ignore[no-any-return]
+
+    return respond
+
+
+@respx.mock
+def test_a_slow_router_stops_the_variant_search_and_says_why() -> None:
+    def too_slow(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    route = respx.post(VALHALLA_URL).mock(side_effect=_two_routes_then(too_slow))
+    result = plan_routes(DALLAS, FORT_WORTH)
+    assert len(result.routes) == 2
+    assert route.call_count == 2  # first variant timed out; no more were tried
+    assert any("slow right now" in w for w in result.warnings)
+    # A short answer from a slow moment is not cached: the next request tries again.
+    plan_routes(DALLAS, FORT_WORTH)
+    assert route.call_count == 4
+
+
+@respx.mock
+def test_variants_respect_the_routing_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    timeouts: list[float] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(400, json={"error_code": 442})  # via point off the road network
+
+    clock = iter([100.0, 110.0, 120.0, 123.0, 130.0])
+    monkeypatch.setattr(routing, "_clock", lambda: next(clock))
+    respx.post(VALHALLA_URL).mock(side_effect=_two_routes_then(record))
+    result = plan_routes(DALLAS, FORT_WORTH)
+    # Started at 100 s; variants at 110 s and 120 s get the 15 s and 5 s left; at 123 s only 2 s remain.
+    assert timeouts == [pytest.approx(15.0), pytest.approx(5.0)]
+    assert len(result.routes) == 2
+    assert any("slow right now" in w for w in result.warnings)
+
+
+@respx.mock
+def test_first_request_and_fallback_have_short_timeouts() -> None:
+    seen: list[float] = []
+
+    def valhalla_timeout(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("slow", request=request)
+
+    def osrm(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"code": "Ok", "routes": [osrm_route(STRAIGHT, 2000)]})
+
+    respx.post(VALHALLA_URL).mock(side_effect=valhalla_timeout)
+    respx.get(url__regex=OSRM_PATTERN).mock(side_effect=osrm)
+    result = plan_routes(DALLAS, FORT_WORTH)
+    assert seen[:2] == [routing.PRIMARY_TIMEOUT_SECONDS, routing.FALLBACK_TIMEOUT_SECONDS]
+    assert result.routes[0].provider == "osrm"

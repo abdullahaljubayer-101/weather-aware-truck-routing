@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import time
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -22,7 +23,7 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 
-from planner.services.errors import NoRouteFound, ServiceError, UpstreamError
+from planner.services.errors import NoRouteFound, ServiceError, UpstreamError, UpstreamTimeout
 from planner.services.geo import (
     METERS_PER_MILE,
     LonLat,
@@ -48,6 +49,20 @@ MAX_VARIANT_DURATION_RATIO = 1.6  # drop generated variants more than 60 % slowe
 MAX_VARIANT_REVISITED_MI = 0.2
 # Sideways offsets for via points, as a share of the straight-line trip length (left, right, wider).
 VARIANT_OFFSETS = (0.15, -0.15, 0.25, -0.25)
+# Generated variants may only use this much time from the start of routing (and each request only
+# what is left), so a slow provider cannot push a plan past the host's 60 s function limit.
+ROUTING_BUDGET_SECONDS = 25.0
+# First request and the OSRM fallback: worst case 15 + 12 s routing, plus weather (20 s), stays under 60 s.
+PRIMARY_TIMEOUT_SECONDS = 15.0
+FALLBACK_TIMEOUT_SECONDS = 12.0
+MIN_VARIANT_TIMEOUT_SECONDS = 3.0
+
+
+def _clock() -> float:
+    """Seconds on a monotonic clock (a function of its own so tests can drive it)."""
+    return time.monotonic()
+
+
 MAX_VARIANT_OFFSET_MI = 150.0
 CACHE_TTL_SECONDS = 6 * 60 * 60  # roads do not change within a day; weather has its own 30 min cache
 
@@ -194,7 +209,9 @@ def parse_valhalla_response(status: int, payload: Any) -> list[RouteOption]:
         raise UpstreamError(f"{VALHALLA} sent an unexpected answer.") from exc
 
 
-def fetch_valhalla(points: Sequence[Point], alternates: int) -> list[RouteOption]:
+def fetch_valhalla(
+    points: Sequence[Point], alternates: int, timeout: float | None = None
+) -> list[RouteOption]:
     locations = [_valhalla_location(points[0])]
     locations += [_valhalla_location(p, "through") for p in points[1:-1]]
     locations.append(_valhalla_location(points[-1]))
@@ -207,7 +224,7 @@ def fetch_valhalla(points: Sequence[Point], alternates: int) -> list[RouteOption
     }
     if alternates and len(points) == 2:  # Valhalla only supports alternates on 2-point routes
         body["alternates"] = alternates
-    with build_client() as client:
+    with build_client(timeout) as client:
         status, payload = request_json(
             client,
             "POST",
@@ -260,7 +277,7 @@ def parse_osrm_response(payload: Any) -> list[RouteOption]:
         raise UpstreamError(f"{OSRM} sent an unexpected answer.") from exc
 
 
-def fetch_osrm(points: Sequence[Point], alternates: int) -> list[RouteOption]:
+def fetch_osrm(points: Sequence[Point], alternates: int, timeout: float | None = None) -> list[RouteOption]:
     coords = ";".join(f"{p.lon:.6f},{p.lat:.6f}" for p in points)
     params = {
         "alternatives": str(alternates) if alternates and len(points) == 2 else "false",
@@ -269,7 +286,7 @@ def fetch_osrm(points: Sequence[Point], alternates: int) -> list[RouteOption]:
         "steps": "false",
         "annotations": "duration",
     }
-    with build_client() as client:
+    with build_client(timeout) as client:
         _, payload = request_json(
             client,
             "GET",
@@ -344,9 +361,12 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
         return cached
 
     warnings: list[str] = []
+    started = _clock()
     fetch = fetch_valhalla
     try:
-        primary = fetch_valhalla([origin, destination], alternates=TARGET_ROUTES - 1)
+        primary = fetch_valhalla(
+            [origin, destination], alternates=TARGET_ROUTES - 1, timeout=PRIMARY_TIMEOUT_SECONDS
+        )
     except NoRouteFound:
         raise
     except ServiceError as exc:
@@ -362,9 +382,12 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
                 "and drive times may be optimistic."
             )
         fetch = fetch_osrm
-        primary = fetch_osrm([origin, destination], alternates=TARGET_ROUTES - 1)
+        primary = fetch_osrm(
+            [origin, destination], alternates=TARGET_ROUTES - 1, timeout=FALLBACK_TIMEOUT_SECONDS
+        )
 
     kept: list[RouteOption] = []
+    out_of_time = False
     _add_distinct(kept, primary)
     provider_count = len(kept)
 
@@ -373,10 +396,17 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
         for via in variant_via_points(origin, destination):
             if len(kept) >= TARGET_ROUTES:
                 break
+            remaining = ROUTING_BUDGET_SECONDS - (_clock() - started)
+            if remaining < MIN_VARIANT_TIMEOUT_SECONDS:
+                out_of_time = True
+                break
             try:
-                variants = fetch([origin, via, destination], alternates=0)
+                variants = fetch([origin, via, destination], alternates=0, timeout=remaining)
             except NoRouteFound:
                 continue  # via point in the sea or off the road network
+            except UpstreamTimeout:
+                out_of_time = True
+                break
             except ServiceError as exc:
                 logger.warning("Variant request failed: %s", exc.message)
                 break
@@ -394,12 +424,18 @@ def plan_routes(origin: Point, destination: Point) -> RoutingResult:
                 f"The router returned {provider_count} distinct route(s); {generated} more "
                 f"{'was' if generated == 1 else 'were'} generated through a nearby via point."
             )
-        if len(kept) < TARGET_ROUTES:
+        if len(kept) < TARGET_ROUTES and out_of_time:
+            warnings.append(
+                f"The routing service is slow right now, so only {len(kept)} route(s) are shown. "
+                "Try again in a minute for more options."
+            )
+        elif len(kept) < TARGET_ROUTES:
             warnings.append(
                 f"Only {len(kept)} distinct route(s) exist that are not much slower than the fastest one "
                 "and do not double back on themselves."
             )
 
     result = RoutingResult(routes=finalize(kept), warnings=warnings)
-    cache.set(key, result, CACHE_TTL_SECONDS)
+    if not (len(kept) < TARGET_ROUTES and out_of_time):  # a short answer from a slow moment is not cached
+        cache.set(key, result, CACHE_TTL_SECONDS)
     return result

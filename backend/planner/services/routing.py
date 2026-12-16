@@ -44,7 +44,7 @@ MAX_VARIANT_DURATION_RATIO = 1.6  # drop generated variants more than 60 % slowe
 # Sideways offsets for via points, as a share of the straight-line trip length (left, right, wider).
 VARIANT_OFFSETS = (0.15, -0.15, 0.25, -0.25)
 MAX_VARIANT_OFFSET_MI = 150.0
-CACHE_TTL_SECONDS = 30 * 60
+CACHE_TTL_SECONDS = 6 * 60 * 60  # roads do not change within a day; weather has its own 30 min cache
 
 VALHALLA = "Valhalla routing (FOSSGIS)"
 OSRM = "OSRM routing (demo server)"

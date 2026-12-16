@@ -67,7 +67,7 @@ the recommended route with the reason, and a weather heatmap along the corridor 
 | 5.8 | **Valhalla's public server refuses trips over 1,500 km straight-line** (error 154, found in step 2; about 930 mi). Those trips use the OSRM fallback (car profile) with a warning that drive times may be optimistic. | A | Real limit of the free server; a self-hosted Valhalla would remove it. |
 | 5.9 | OSRM is asked for `polyline6` geometry, per-segment durations and **no turn-by-turn steps**: coast to coast this cut the answer from 3.8 MB / 20.7 s to 0.3 MB / 2.8 s. OSRM routes therefore have no main-road name. | A | Measured in step 2. |
 | 5.10 | Routes are ordered by drive time: **Route A is always the fastest**. Each route also gets its main road (the named road it uses for the most miles, not already used to name another route), e.g. "via I 90 West". | A | Gives the driver a stable, readable name. |
-| 5.11 | The 1 req/s throttle lives in the Django process, so production runs **one worker process** (with threads). Route results are cached for 30 min by origin/destination (5 decimals ≈ 1 m). | A | Keeps us inside FOSSGIS/OSRM terms without an external store. |
+| 5.11 | The 1 req/s throttle lives in the Django process, so production runs **one worker process** (with threads). Route results are cached for **6 h** by origin/destination (5 decimals ≈ 1 m); weather keeps its own 30 min cache, so risk is always fresh. | A | Keeps us inside FOSSGIS/OSRM terms without an external store; roads do not change within a day. |
 | 5.12 | Place labels: name (or house number + street), then city, then state, e.g. "Springfield, Massachusetts". Results with the same label are shown once. | A | Short and readable in a dropdown. |
 | 5.6 | **Geocoding: Photon** (`photon.komoot.io`), proxied and cached by Django, US results only, used for search-as-you-type suggestions (debounced, min 3 characters). The plan endpoint then takes coordinates. | A | Nominatim's policy forbids client-side autocomplete and caps at 1 req/s; Photon allows fair use and handled both cities and street addresses in tests. |
 | 5.7 | US only (the brief is about US trucking; units are mph, inches and pounds). | A | |
@@ -80,14 +80,14 @@ the recommended route with the reason, and a weather heatmap along the corridor 
 | 6.2 | Average risk = **distance-weighted** mean of the 0–4 scale over the route's miles (Unknown miles excluded and reported). | A | "Severe miles" and "High miles" are distance-based, so the average should be too. |
 | 6.3 | Ties: miles compared after rounding to 0.1 mi, average risk to 0.01, time to the minute, so float noise cannot pick the winner. | A | Deterministic results. |
 | 6.4 | If **every** route has No Travel miles, we still rank them but the banner says "No route is safe at this departure time" instead of "Recommended". | A | Safety first, and honest. |
-| 6.5 | The reason text names the first criterion that separated the winner from the runner-up, with the numbers (e.g. "0 Severe miles vs 38 on Route B"). | A | Makes the choice explainable. |
+| 6.5 | The reason text names the first criterion that separated the winner from the **runner-up** (the 2nd-ranked route), with the numbers (e.g. "Fewest Severe miles: 0 mi vs 38 mi on Route B"). | A | Makes the choice explainable. |
 
 ## 7. Heatmap and slider
 
 | # | Decision | Status | Reason |
 |---|---|---|---|
 | 7.1 | **Hour 0 = the departure time** (rounded down to the hour); the slider runs 0–48 h in 1 h steps. | **D** (owner, 15 Dec) | Shows conditions over the trip window. |
-| 7.2 | The heatmap shows the **risk level** (0–4) computed with the same rules and the entered load weight, on a grid of points inside a ~30 km corridor around all 3 routes, capped at ~300 points. | A | One consistent metric with the checkpoints. |
+| 7.2 | The heatmap shows the **risk level** (0–4, `null` = no forecast) computed with the same rules and the entered load weight, at each whole hour from departure. Points: a square lattice over the routes, keeping points within **30 km (18.6 mi)** of any route; the spacing starts at √(corridor area / 300) (min 5 mi) and grows by 10 % until **≤ 300 points** remain. Live: Chicago→Minneapolis 194 points at 12.7 mi, Dallas→Denver 181 at 17.6 mi, LA→New York 211. | A | One consistent metric with the checkpoints; long trips get a coarser grid instead of more weather calls. |
 | 7.3 | All 49 hours come back in the `/api/plan` response. The slider only changes which hour the MapLibre heatmap layer reads (a paint-property change), with **no network call per move**. | A | Required by the brief and the performance bar. |
 
 ## 8. Stack and hosting
@@ -163,3 +163,13 @@ Errors share one shape: `{"error": {"code": "...", "message": "...", "fields": {
 | OpenFreeMap positron style | 200, 0.21 s |
 
 Not used, with reasons: **OpenRouteService** caps alternative routes at 100 km trip distance (hosted-API limits page), too short for trucking. **Mapbox** returns at most 2 alternatives (3 routes, no fallback headroom) and needs an account. **GraphHopper** free plan is non-commercial, 500 credits/day, and its page does not confirm truck or alternatives on free. **OSRM demo**: only 2 routes, car profile; kept as fallback only.
+
+## 11. `/api/plan` (step 6)
+
+| # | Decision | Status | Reason |
+|---|---|---|---|
+| 11.1 | Validation: origin/destination inside the US box used by the geocoder; `departure_time` must be ISO 8601 **with a time zone** (naive times are rejected, never guessed) and within [now − 1 h, now + 7 days]; `load_weight_lb` 0–120,000 (0 = empty trailer; above the 80,000 lb legal gross to allow permitted heavy loads); `checkpoint_spacing_mi` must be the number 10, 25 or 50 (not a string). | A | Clear errors per field instead of surprising results. |
+| 11.2 | One weather request set serves checkpoints and heatmap together (shared grid cells and batches). | A | Fewer external calls. |
+| 11.3 | Route geometry sent to the browser is simplified (Ramer-Douglas-Peucker, 0.0002° ≈ 20 m): Chicago→Minneapolis 22,719 → 2,388 points. All maths uses the full geometry. Responses are gzipped (Dallas→Denver 153 KB → 31 KB). | A | Faster download and map drawing. |
+| 11.4 | Timing is reported in the body (`timing_ms`: routing, weather, compute, total) and in a `Server-Timing` header (visible in browser dev tools). | D (owner review) | Required to show where time goes. |
+| 11.5 | Cold-request time is dominated by network to the providers' servers in Germany (Valhalla answered in 2.3 s from Bangladesh while our parsing took 0.3 s). The backend should be hosted in **Render's Frankfurt region**, next to FOSSGIS and Open-Meteo, and measured there in step 10. | A | Biggest single latency win. |

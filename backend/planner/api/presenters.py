@@ -102,6 +102,7 @@ def present_plan(plan: TripPlan) -> dict[str, Any]:
             "start_time": iso(hm.start),
             "hours": hm.hours,
             "spacing_mi": round(hm.spacing_mi, 1),
+            "cell_deg": [round(hm.cell_deg[0], 6), round(hm.cell_deg[1], 6)],
             "points": [[round(lon, 4), round(lat, 4)] for lon, lat in hm.points],
             "levels": hm.levels,
         },

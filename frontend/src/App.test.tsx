@@ -1,24 +1,121 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { makePlan } from './test/plan'
+
+// MapLibre needs WebGL, which jsdom lacks; the map is checked in a real browser instead.
+vi.mock('./components/MapView', () => ({ default: () => <div data-testid="map" /> }))
 
 afterEach(() => vi.unstubAllGlobals())
 
+const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }))
+
+function stubApi(plan: (init?: RequestInit) => Promise<Response>) {
+  const fetchMock = vi.fn((url: string, init?: RequestInit) =>
+    url.endsWith('/api/health')
+      ? json({ status: 'ok', version: '0.1.0', contact_email: 'ops@example.com' })
+      : plan(init),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+async function planExample() {
+  fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
+}
+
 describe('App', () => {
-  it('shows the API version when the health check succeeds', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(new Response(JSON.stringify({ status: 'ok', version: '0.1.0' }), { status: 200 })),
-    )
+  it('plans a trip and shows the recommendation, ranked routes and checkpoints', async () => {
+    const fetchMock = stubApi(() => json(makePlan()))
     render(<App />)
-    expect(await screen.findByText('API is up (v0.1.0).')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'ops@example.com' })).toBeInTheDocument()
+    await planExample()
+
+    const rec = await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')
+    expect(rec.closest('.recommendation')).toHaveTextContent('Recommended')
+    expect(rec.closest('.recommendation')).toHaveTextContent('Route B via US 20')
+
+    const cards = screen
+      .getAllByRole('button', { pressed: undefined })
+      .filter((b) => b.classList.contains('route-card'))
+    expect(cards.map((c) => c.querySelector('.route-name')?.textContent)).toEqual([
+      '#1 Route B via US 20',
+      '#2 Route A via I 90 West',
+    ])
+    expect(cards[0]).toHaveAttribute('aria-pressed', 'true')
+    expect(within(cards[1]!).getByRole('img', { name: /Severe 8 mi/ })).toBeInTheDocument()
+
+    fireEvent.click(cards[1]!)
+    expect(cards[1]).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Route A checkpoints (3)')).toBeInTheDocument()
+    expect(screen.getByText(/Planned in 2.1 s \(routing 1.2 s, weather 0.8 s\)/)).toBeInTheDocument()
+
+    const body = JSON.parse(String(fetchMock.mock.calls.find((c) => c[0].endsWith('/api/plan'))![1]!.body))
+    expect(body).toMatchObject({
+      origin: { label: 'Chicago, Illinois' },
+      checkpoint_spacing_mi: 25,
+      load_weight_lb: 45000,
+    })
   })
 
-  it('shows a readable message when the API cannot be reached', async () => {
+  it('makes it obvious when no route is safe', async () => {
+    stubApi(() =>
+      json(
+        makePlan({
+          recommendation: {
+            route_id: 'r1',
+            ranking: ['r1', 'r2'],
+            reason: 'No route is safe at this departure time: every route crosses No Travel conditions.',
+            safe_route_exists: false,
+          },
+          warnings: [
+            'The router returned 2 distinct route(s); 1 more was generated through a nearby via point.',
+          ],
+        }),
+      ),
+    )
+    render(<App />)
+    await planExample()
+    const box = (await screen.findByText(/No route is safe/)).closest('.recommendation')
+    expect(box).toHaveClass('unsafe')
+    expect(box).toHaveTextContent('No safe route')
+    expect(screen.getByRole('list', { name: 'Warnings' })).toHaveTextContent(
+      'generated through a nearby via point',
+    )
+  })
+
+  it('shows server validation errors next to the field', async () => {
+    stubApi(() =>
+      json(
+        {
+          error: {
+            code: 'validation_error',
+            message: 'Check the highlighted fields.',
+            fields: { 'origin.non_field_errors': ['Only places in the United States are supported.'] },
+          },
+        },
+        400,
+      ),
+    )
+    render(<App />)
+    await planExample()
+    expect(await screen.findByText('Only places in the United States are supported.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields.')
+  })
+
+  it('explains upstream failures and network loss in plain words', async () => {
+    stubApi(() =>
+      json({ error: { code: 'upstream_timeout', message: 'The weather service took too long.' } }, 504),
+    )
+    render(<App />)
+    await planExample()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The weather service took too long.')
+  })
+
+  it('warns when the API cannot be reached on load', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     render(<App />)
-    expect(await screen.findByText(/Could not reach the server/)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('not reachable')
   })
 })

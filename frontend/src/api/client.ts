@@ -1,4 +1,6 @@
-/** Base URL of the Django API. Empty in development (Vite proxies /api). */
+import type { Place, PlanRequest, PlanResponse } from './types'
+
+/** Base URL of the Django API. Empty when the API is on the same address (Vite proxy, Vercel). */
 export const API_BASE_URL: string = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
 export interface ApiErrorBody {
@@ -59,8 +61,18 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 export interface HealthResponse {
   status: 'ok'
   version: string
+  contact_email: string | null
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return apiFetch<HealthResponse>('/api/health', { signal })
+}
+
+export async function searchPlaces(query: string, signal?: AbortSignal): Promise<Place[]> {
+  const body = await apiFetch<{ results: Place[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal })
+  return body.results
+}
+
+export function planTrip(request: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>('/api/plan', { method: 'POST', body: JSON.stringify(request), signal })
 }

@@ -21,10 +21,12 @@ logger = logging.getLogger(__name__)
 
 
 class HealthView(APIView):
-    """Liveness probe for the host and for warming the service before a demo."""
+    """Liveness probe; the app also calls it on load to wake the server and get the footer contact."""
 
     def get(self, request: Request) -> Response:
-        return Response({"status": "ok", "version": settings.APP_VERSION})
+        return Response(
+            {"status": "ok", "version": settings.APP_VERSION, "contact_email": settings.CONTACT_EMAIL or None}
+        )
 
 
 class GeocodeView(APIView):

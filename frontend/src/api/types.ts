@@ -1,0 +1,87 @@
+/** Types for the API contract in docs/DECISIONS.md, section 9. */
+
+export type RiskKey = 'low' | 'moderate' | 'high' | 'severe' | 'no_travel'
+export type LevelKey = RiskKey | 'unknown'
+export type Cause = 'wind' | 'rain' | 'snow' | 'load'
+
+export interface Place {
+  label: string
+  lat: number
+  lon: number
+}
+
+export interface Conditions {
+  wind_mph: number
+  gust_mph: number | null
+  rain_in_hr: number
+  snow_in_hr: number
+}
+
+export interface Checkpoint {
+  index: number
+  mile: number
+  covers_mi: [number, number]
+  lat: number
+  lon: number
+  eta: string
+  conditions: Conditions | null
+  factor_levels: {
+    wind: RiskKey | null
+    rain: RiskKey | null
+    snow: RiskKey | null
+    load_rule: RiskKey | null
+  }
+  level: LevelKey
+  causes: Cause[]
+}
+
+export interface RouteSummary {
+  miles_by_level: Record<LevelKey, number>
+  avg_risk: number | null
+  worst_level: LevelKey
+}
+
+export interface PlannedRoute {
+  id: string
+  label: string
+  via: string | null
+  provider: 'valhalla' | 'osrm'
+  generated: boolean
+  distance_mi: number
+  duration_s: number
+  arrival_time: string
+  rank: number
+  geometry: { type: 'LineString'; coordinates: [number, number][] }
+  summary: RouteSummary
+  checkpoints: Checkpoint[]
+}
+
+export interface Heatmap {
+  start_time: string
+  hours: number
+  spacing_mi: number
+  cell_deg: [number, number]
+  points: [number, number][]
+  /** levels[point][hour]: 0 = Low … 4 = No Travel, null = no forecast. */
+  levels: (number | null)[][]
+}
+
+export interface PlanRequest {
+  origin: Place
+  destination: Place
+  departure_time: string
+  load_weight_lb: number
+  checkpoint_spacing_mi: 10 | 25 | 50
+}
+
+export interface PlanResponse {
+  departure_time: string
+  load_weight_lb: number
+  checkpoint_spacing_mi: number
+  recommendation: { route_id: string; ranking: string[]; reason: string; safe_route_exists: boolean }
+  routes: PlannedRoute[]
+  heatmap: Heatmap
+  warnings: string[]
+  timing_ms: { routing: number; weather: number; compute: number; total: number }
+  attribution: string[]
+}

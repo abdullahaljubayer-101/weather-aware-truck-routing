@@ -1,0 +1,292 @@
+import {
+  AttributionControl,
+  LngLatBounds,
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  Popup,
+  setWorkerUrl,
+  type GeoJSONSource,
+  type MapLayerMouseEvent,
+} from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+// MapLibre finds its worker next to its own module file, which breaks once Vite bundles it.
+// The worker is self-contained, so serving the file as an asset works in dev and in builds.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+import { useEffect, useRef, useState } from 'react'
+import type { Checkpoint, PlanResponse, PlannedRoute } from '../api/types'
+import { riskSegments } from '../lib/geometry'
+import { checkpointPopup } from '../lib/popup'
+import { levelColorExpression } from '../lib/risk'
+
+setWorkerUrl(workerUrl)
+
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
+const US_CENTER: [number, number] = [-96.5, 38.5]
+
+export interface CheckpointFocus {
+  routeId: string
+  index: number
+  nonce: number
+}
+
+interface Props {
+  plan: PlanResponse | null
+  selectedId: string | null
+  onSelectRoute: (routeId: string) => void
+  focus: CheckpointFocus | null
+}
+
+type FC = GeoJSON.FeatureCollection
+const empty: FC = { type: 'FeatureCollection', features: [] }
+
+function buildData(plan: PlanResponse) {
+  const segments: GeoJSON.Feature[] = []
+  const lines: GeoJSON.Feature[] = []
+  const points: GeoJSON.Feature[] = []
+  const labels: GeoJSON.Feature[] = []
+  for (const route of plan.routes) {
+    const coords = route.geometry.coordinates
+    for (const seg of riskSegments(coords, route.checkpoints, route.distance_mi)) {
+      segments.push({
+        type: 'Feature',
+        properties: { route_id: route.id, level: seg.level },
+        geometry: { type: 'LineString', coordinates: seg.coordinates },
+      })
+    }
+    lines.push({ type: 'Feature', properties: { route_id: route.id }, geometry: route.geometry })
+    for (const cp of route.checkpoints) {
+      points.push({
+        type: 'Feature',
+        properties: { route_id: route.id, index: cp.index, level: cp.level },
+        geometry: { type: 'Point', coordinates: [cp.lon, cp.lat] },
+      })
+    }
+    // Label each route where it is furthest from the others, so the three labels do not overlap.
+    const mid = coords[Math.floor(coords.length * (0.35 + 0.15 * plan.routes.indexOf(route)))]
+    if (mid) {
+      labels.push({
+        type: 'Feature',
+        properties: { route_id: route.id, label: route.label.replace('Route ', '') },
+        geometry: { type: 'Point', coordinates: mid },
+      })
+    }
+  }
+  const fc = (features: GeoJSON.Feature[]): FC => ({ type: 'FeatureCollection', features })
+  return { segments: fc(segments), lines: fc(lines), points: fc(points), labels: fc(labels) }
+}
+
+function addLayers(map: MapLibreMap) {
+  for (const id of ['route-lines', 'route-segments', 'checkpoints', 'route-labels']) {
+    map.addSource(id, { type: 'geojson', data: empty })
+  }
+  map.addLayer({
+    id: 'route-casing',
+    type: 'line',
+    source: 'route-lines',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': 7 },
+  })
+  map.addLayer({
+    id: 'route-segments',
+    type: 'line',
+    source: 'route-segments',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': levelColorExpression() as never, 'line-width': 4 },
+  })
+  // Wide invisible line: an easy click/tap target for choosing a route.
+  map.addLayer({
+    id: 'route-hit',
+    type: 'line',
+    source: 'route-lines',
+    paint: { 'line-color': '#000000', 'line-opacity': 0, 'line-width': 18 },
+  })
+  map.addLayer({
+    id: 'checkpoints',
+    type: 'circle',
+    source: 'checkpoints',
+    paint: {
+      'circle-color': levelColorExpression() as never,
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+      'circle-radius': 4,
+    },
+  })
+  map.addLayer({
+    id: 'route-labels',
+    type: 'symbol',
+    source: 'route-labels',
+    layout: {
+      'text-field': ['get', 'label'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 13,
+      'text-allow-overlap': true,
+    },
+    paint: { 'text-color': '#ffffff', 'text-halo-color': '#1e293b', 'text-halo-width': 6 },
+  })
+}
+
+/** Restyle for the selected route: paint changes only, no data re-upload. */
+function applySelection(map: MapLibreMap, selectedId: string) {
+  const isSel = ['==', ['get', 'route_id'], selectedId]
+  const pick = (yes: unknown, no: unknown) => ['case', isSel, yes, no]
+  // Sizes grow with zoom so dense checkpoints (every 10 mi) never hide the line at country scale.
+  const byZoom = (z4: [number, number], z10: [number, number]) =>
+    ['interpolate', ['linear'], ['zoom'], 4, pick(...z4), 10, pick(...z10)] as never
+  map.setPaintProperty('route-casing', 'line-width', byZoom([7, 4], [12, 7]))
+  map.setPaintProperty('route-casing', 'line-color', pick('#1e293b', '#ffffff') as never)
+  map.setPaintProperty('route-segments', 'line-width', byZoom([4, 2.5], [8, 4]))
+  map.setPaintProperty('route-segments', 'line-opacity', pick(1, 0.55) as never)
+  map.setPaintProperty('checkpoints', 'circle-radius', byZoom([2.5, 1.5], [7, 4]))
+  map.setPaintProperty('checkpoints', 'circle-stroke-width', byZoom([0.75, 0.5], [2, 1.5]))
+  map.setPaintProperty('checkpoints', 'circle-opacity', pick(1, 0.6) as never)
+  map.setPaintProperty('checkpoints', 'circle-stroke-opacity', pick(1, 0.6) as never)
+  map.setPaintProperty('route-labels', 'text-halo-color', pick('#1e293b', '#94a3b8') as never)
+  // Draw the selected route on top.
+  map.setLayoutProperty('route-casing', 'line-sort-key', pick(1, 0) as never)
+  map.setLayoutProperty('route-segments', 'line-sort-key', pick(1, 0) as never)
+  map.setLayoutProperty('checkpoints', 'circle-sort-key', pick(1, 0) as never)
+}
+
+function webglAvailable(): boolean {
+  try {
+    const canvas = document.createElement('canvas')
+    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'))
+  } catch {
+    return false
+  }
+}
+
+export default function MapView({ plan, selectedId, onSelectRoute, focus }: Props) {
+  const container = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const popupRef = useRef<Popup | null>(null)
+  const markersRef = useRef<Marker[]>([])
+  const planRef = useRef(plan)
+  const onSelectRef = useRef(onSelectRoute)
+  const [ready, setReady] = useState(false)
+  const [mapError] = useState(() =>
+    webglAvailable() ? null : 'The map cannot be shown: this browser has WebGL turned off or unsupported.',
+  )
+
+  // Map event handlers are bound once; they read the latest props through these refs.
+  useEffect(() => {
+    planRef.current = plan
+    onSelectRef.current = onSelectRoute
+  })
+
+  function showPopup(map: MapLibreMap, route: PlannedRoute, cp: Checkpoint) {
+    popupRef.current?.remove()
+    popupRef.current = new Popup({ maxWidth: '300px', focusAfterOpen: false })
+      .setLngLat([cp.lon, cp.lat])
+      .setDOMContent(checkpointPopup(route, cp, planRef.current?.load_weight_lb ?? 0))
+      .addTo(map)
+  }
+
+  // Create the map once.
+  useEffect(() => {
+    if (!container.current || mapError) return
+    const map = new MapLibreMap({
+      container: container.current,
+      style: STYLE_URL,
+      center: US_CENTER,
+      zoom: 3.4,
+      attributionControl: false,
+    })
+    mapRef.current = map
+    map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    map.addControl(
+      new AttributionControl({
+        compact: true,
+        customAttribution: 'Routing: FOSSGIS Valhalla / OSRM · Weather: Open-Meteo.com',
+      }),
+    )
+    map.on('load', () => {
+      addLayers(map)
+      setReady(true)
+      // On small maps start with the attribution folded into its (i) button; the page footer
+      // carries the same credits in full.
+      if (map.getContainer().clientWidth < 600) {
+        map
+          .getContainer()
+          .querySelector('.maplibregl-ctrl-attrib')
+          ?.classList.remove('maplibregl-compact-show')
+      }
+    })
+    map.on('click', 'checkpoints', (e: MapLayerMouseEvent) => {
+      const f = e.features?.[0]
+      const route = planRef.current?.routes.find((r) => r.id === f?.properties.route_id)
+      const cp = route?.checkpoints.find((c) => c.index === f?.properties.index)
+      if (route && cp) {
+        onSelectRef.current(route.id)
+        showPopup(map, route, cp)
+      }
+    })
+    map.on('click', 'route-hit', (e: MapLayerMouseEvent) => {
+      if (map.queryRenderedFeatures(e.point, { layers: ['checkpoints'] }).length) return
+      const id = e.features?.[0]?.properties.route_id
+      if (typeof id === 'string') onSelectRef.current(id)
+    })
+    for (const layer of ['checkpoints', 'route-hit']) {
+      map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'))
+      map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''))
+    }
+    map.on('error', (e) => console.warn('Map error:', e.error?.message))
+    return () => {
+      map.remove()
+      mapRef.current = null
+    }
+  }, [mapError])
+
+  // New plan: upload data once, fit the view.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    popupRef.current?.remove()
+    for (const m of markersRef.current) m.remove()
+    markersRef.current = []
+    const data = plan ? buildData(plan) : { segments: empty, lines: empty, points: empty, labels: empty }
+    ;(map.getSource('route-lines') as GeoJSONSource).setData(data.lines)
+    ;(map.getSource('route-segments') as GeoJSONSource).setData(data.segments)
+    ;(map.getSource('checkpoints') as GeoJSONSource).setData(data.points)
+    ;(map.getSource('route-labels') as GeoJSONSource).setData(data.labels)
+    if (!plan) return
+    const first = plan.routes[0]!.geometry.coordinates
+    const start = first[0]!
+    const end = first[first.length - 1]!
+    markersRef.current = [
+      new Marker({ color: '#0f766e' }).setLngLat(start).addTo(map),
+      new Marker({ color: '#1e293b' }).setLngLat(end).addTo(map),
+    ]
+    const bounds = new LngLatBounds(start, start)
+    for (const r of plan.routes) for (const c of r.geometry.coordinates) bounds.extend(c)
+    const narrow = map.getContainer().clientWidth < 600
+    map.fitBounds(bounds, { padding: narrow ? 30 : 70, duration: 600 })
+  }, [plan, ready])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (map && ready && selectedId) applySelection(map, selectedId)
+  }, [selectedId, ready, plan])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !focus || !plan) return
+    const route = plan.routes.find((r) => r.id === focus.routeId)
+    const cp = route?.checkpoints.find((c) => c.index === focus.index)
+    if (!route || !cp) return
+    // Stacked (phone) layout: the map is above the list, so bring it back into view.
+    if (map.getContainer().getBoundingClientRect().bottom < 80) {
+      map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    map.flyTo({ center: [cp.lon, cp.lat], zoom: Math.max(map.getZoom(), 8), duration: 700 })
+    showPopup(map, route, cp)
+  }, [focus, ready, plan])
+
+  return (
+    <div className="map-wrap">
+      <div ref={container} className="map" role="region" aria-label="Map of routes and weather checkpoints" />
+      {mapError && <p className="map-error">{mapError}</p>}
+    </div>
+  )
+}

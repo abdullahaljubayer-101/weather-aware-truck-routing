@@ -68,3 +68,13 @@ def test_simplify_never_moves_the_line_more_than_the_tolerance(tolerance: float)
     for v in curve:
         nearest = min(_point_segment_deg(v, a, b) for a, b in itertools.pairwise(out))
         assert nearest <= tolerance + 1e-12
+
+
+def test_cell_size_matches_the_lattice_spacing() -> None:
+    grid = corridor_grid([ROUTE])
+    dlon, dlat = grid.cell_deg
+    assert dlat == pytest.approx(grid.spacing_mi / 69.09)
+    assert dlon > dlat  # longitude degrees are shorter at 33-40° N
+    lats = sorted({round(p[1], 6) for p in grid.points})
+    for a, b in itertools.pairwise(lats):
+        assert b - a == pytest.approx(dlat, abs=1e-5)

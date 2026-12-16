@@ -23,6 +23,7 @@ MI_PER_DEG_LAT = 69.09
 class CorridorGrid:
     points: list[LonLat]
     spacing_mi: float
+    cell_deg: tuple[float, float] = (0.0, 0.0)  # (lon, lat) size of one lattice cell, for drawing squares
 
 
 class _NearIndex:
@@ -51,11 +52,16 @@ class _NearIndex:
         return False
 
 
-def _lattice(bbox: tuple[float, float, float, float], spacing_mi: float) -> list[LonLat]:
-    min_lon, min_lat, max_lon, max_lat = bbox
-    mid_lat = (min_lat + max_lat) / 2
+def _cell_deg(bbox: tuple[float, float, float, float], spacing_mi: float) -> tuple[float, float]:
+    mid_lat = (bbox[1] + bbox[3]) / 2
     dlat = spacing_mi / MI_PER_DEG_LAT
     dlon = spacing_mi / (MI_PER_DEG_LAT * max(0.2, math.cos(math.radians(mid_lat))))
+    return dlon, dlat
+
+
+def _lattice(bbox: tuple[float, float, float, float], spacing_mi: float) -> list[LonLat]:
+    min_lon, min_lat, max_lon, max_lat = bbox
+    dlon, dlat = _cell_deg(bbox, spacing_mi)
     rows = int((max_lat - min_lat) / dlat) + 1
     cols = int((max_lon - min_lon) / dlon) + 1
     return [(min_lon + c * dlon, min_lat + r * dlat) for r in range(rows + 1) for c in range(cols + 1)]
@@ -87,5 +93,5 @@ def corridor_grid(
     while True:
         points = [p for p in _lattice(bbox, spacing) if index.near(p)]
         if len(points) <= max_points:
-            return CorridorGrid(points=points, spacing_mi=spacing)
+            return CorridorGrid(points=points, spacing_mi=spacing, cell_deg=_cell_deg(bbox, spacing))
         spacing *= 1.1

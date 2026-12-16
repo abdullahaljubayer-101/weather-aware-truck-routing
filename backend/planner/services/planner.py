@@ -52,6 +52,7 @@ class Heatmap:
     start: datetime
     hours: int
     spacing_mi: float
+    cell_deg: tuple[float, float]  # (lon, lat) size of one grid cell
     points: list[tuple[float, float]]  # (lon, lat)
     levels: list[list[int | None]]  # levels[point][hour]; None = no forecast
 
@@ -139,6 +140,7 @@ def plan_trip(req: TripRequest, *, now: datetime | None = None) -> TripPlan:
         start=heat_hours[0],
         hours=HEATMAP_HOURS,
         spacing_mi=grid.spacing_mi,
+        cell_deg=grid.cell_deg,
         points=grid.points,
         levels=levels,
     )

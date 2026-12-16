@@ -31,6 +31,9 @@ def test_vercel_config_runs_django_in_fra1_with_60s_and_routes_api() -> None:
     assert api["functions"]["**/*.py"]["maxDuration"] == 60
     assert config["rewrites"][0] == {"source": "/api/(.*)", "destination": {"service": "api"}}
     assert config["rewrites"][-1]["destination"] == {"service": "web"}
+    # Vite's hashed build files never change under the same name: let browsers keep them.
+    assets = next(h for h in config["headers"] if h["source"] == "/assets/(.*)")
+    assert assets["headers"] == [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]
 
 
 def test_vercel_hostnames_are_allowed(monkeypatch: pytest.MonkeyPatch) -> None:

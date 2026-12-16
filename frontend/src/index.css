@@ -96,6 +96,7 @@ input {
 .chip {
   border: 1px solid var(--border);
   background: #f1f5f9;
+  color: #334155;
   border-radius: 999px;
   padding: 0.2rem 0.65rem;
   cursor: pointer;
@@ -247,11 +248,49 @@ input {
   padding: 0.6rem 0.75rem;
 }
 
+.alert p {
+  margin: 0;
+}
+
+.alert .link-button {
+  margin-top: 0.35rem;
+  color: #991b1b;
+}
+
 .loading {
   display: flex;
   gap: 0.6rem;
-  align-items: center;
+  align-items: flex-start;
   color: var(--muted);
+}
+
+.loading p {
+  margin: 0;
+  flex: 1;
+}
+
+.loading .spinner {
+  margin-top: 0.2rem;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0.15rem 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.results:focus {
+  outline: none;
+}
+
+.results:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 .spinner {
@@ -492,6 +531,10 @@ input {
 .map-placeholder {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 0.4rem;
+  padding: 1rem;
+  text-align: center;
   height: 100%;
   color: var(--muted);
   background: #eef2f6;

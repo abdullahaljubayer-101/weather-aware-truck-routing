@@ -122,6 +122,50 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The weather service took too long.')
   })
 
+  it('turns a gateway timeout into plain words and retries the same trip', async () => {
+    let calls = 0
+    const fetchMock = stubApi(() => {
+      calls += 1
+      return calls === 1
+        ? Promise.resolve(new Response('<html>timeout</html>', { status: 504 }))
+        : json(makePlan())
+    })
+    render(<App />)
+    await planExample()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server took too long to answer.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')).toBeInTheDocument()
+    const plans = fetchMock.mock.calls.filter(([url]) => url.endsWith('/api/plan'))
+    expect(plans).toHaveLength(2)
+    expect(plans[1]![1]?.body).toBe(plans[0]![1]?.body) // the same trip was sent again
+    expect(document.activeElement).toBe(document.getElementById('results'))
+  })
+
+  it('does not offer a retry when the trip itself has no route', async () => {
+    stubApi(() =>
+      json({ error: { code: 'no_route', message: 'No truck route connects these places.' } }, 422),
+    )
+    render(<App />)
+    await planExample()
+    expect(await screen.findByRole('alert')).toHaveTextContent('No truck route connects these places.')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('lets the user cancel a slow plan', async () => {
+    let signal: AbortSignal | undefined
+    stubApi((init) => {
+      signal = init?.signal ?? undefined
+      return new Promise<Response>(() => {})
+    })
+    render(<App />)
+    await planExample()
+    expect(screen.getByRole('status')).toHaveTextContent('Finding routes')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(signal?.aborted).toBe(true)
+    expect(screen.queryByText(/Finding routes/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Plan routes' })).toBeEnabled()
+  })
+
   it('warns when the API cannot be reached on load', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     render(<App />)

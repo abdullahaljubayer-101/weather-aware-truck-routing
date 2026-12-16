@@ -2,11 +2,15 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, getHealth, planTrip } from './api/client'
 import type { PlanRequest, PlanResponse } from './api/types'
 import { HeatmapControls } from './components/HeatmapControls'
+import { MapErrorBoundary } from './components/MapErrorBoundary'
 import type { CheckpointFocus } from './components/MapView'
+import { PlanError, PlanLoading } from './components/PlanStatus'
 import { RoutePanel } from './components/RoutePanel'
 import { TripForm, type FieldErrors } from './components/TripForm'
 import { formatMiles } from './lib/format'
 import { pointAtMile, truckMileAt } from './lib/geometry'
+import { describeFailure } from './lib/errors'
+import { prefersReducedMotion } from './lib/motion'
 
 const CONTACT_EMAIL = __CONTACT_EMAIL__
 
@@ -17,7 +21,7 @@ type PlanState =
   | { kind: 'idle' }
   | { kind: 'loading'; startedAt: number }
   | { kind: 'done'; plan: PlanResponse }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; retryable: boolean; request: PlanRequest }
 
 function fieldErrorsFrom(error: ApiError): FieldErrors {
   const out: FieldErrors = {}
@@ -50,6 +54,22 @@ export default function App() {
     return () => controller.abort()
   }, [])
 
+  // New results: move keyboard and screen-reader focus to them (the form stays above).
+  const planForFocus = state.kind === 'done' ? state.plan : null
+  useEffect(() => {
+    if (!planForFocus) return
+    const results = document.getElementById('results')
+    results?.focus({ preventScroll: true })
+    if (window.matchMedia?.('(min-width: 861px)').matches)
+      results?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  }, [planForFocus])
+
+  function cancel() {
+    inFlight.current?.abort()
+    inFlight.current = null
+    setState({ kind: 'idle' })
+  }
+
   async function submit(request: PlanRequest) {
     inFlight.current?.abort()
     const controller = new AbortController()
@@ -66,7 +86,7 @@ export default function App() {
     } catch (e) {
       if (controller.signal.aborted) return
       if (e instanceof ApiError && e.code === 'validation_error') setServerErrors(fieldErrorsFrom(e))
-      setState({ kind: 'error', message: e instanceof Error ? e.message : 'Something went wrong.' })
+      setState({ kind: 'error', ...describeFailure(e), request })
     }
   }
 
@@ -104,16 +124,12 @@ export default function App() {
         )}
         <TripForm busy={state.kind === 'loading'} serverErrors={serverErrors} onSubmit={submit} />
         {state.kind === 'error' && (
-          <p className="alert" role="alert">
-            {state.message}
-          </p>
+          <PlanError
+            message={state.message}
+            onRetry={state.retryable ? () => void submit(state.request) : null}
+          />
         )}
-        {state.kind === 'loading' && (
-          <p className="loading" role="status">
-            <span className="spinner" aria-hidden="true" /> Finding routes and checking the forecast at each
-            checkpoint…
-          </p>
-        )}
+        {state.kind === 'loading' && <PlanLoading startedAt={state.startedAt} onCancel={cancel} />}
         {plan && selectedId && (
           <RoutePanel
             plan={plan}
@@ -139,17 +155,19 @@ export default function App() {
       </aside>
       <main className="map-area">
         <div className="map-box">
-          <Suspense fallback={<div className="map-placeholder">Loading map…</div>}>
-            <MapView
-              plan={plan}
-              selectedId={selectedId}
-              onSelectRoute={setSelectedId}
-              focus={focus}
-              hour={hour}
-              heatVisible={heatVisible}
-              truck={truck?.point ?? null}
-            />
-          </Suspense>
+          <MapErrorBoundary>
+            <Suspense fallback={<div className="map-placeholder">Loading map…</div>}>
+              <MapView
+                plan={plan}
+                selectedId={selectedId}
+                onSelectRoute={setSelectedId}
+                focus={focus}
+                hour={hour}
+                heatVisible={heatVisible}
+                truck={truck?.point ?? null}
+              />
+            </Suspense>
+          </MapErrorBoundary>
           {state.kind === 'loading' && <div className="map-busy" aria-hidden="true" />}
         </div>
         {plan && (

@@ -18,6 +18,7 @@ import type { Checkpoint, PlanResponse, PlannedRoute } from '../api/types'
 import { riskSegments } from '../lib/geometry'
 import { heatColorExpression, heatmapFeatures, heatOpacityExpression } from '../lib/heatmap'
 import { checkpointPopup } from '../lib/popup'
+import { prefersReducedMotion } from '../lib/motion'
 import { levelColorExpression } from '../lib/risk'
 
 setWorkerUrl(workerUrl)
@@ -289,7 +290,7 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     // the map, so keep the routes clear of it. Stacked layout: the panel sits below the map.
     const floatingPanel = window.matchMedia('(min-width: 861px)').matches
     const padding = floatingPanel ? { top: 190, bottom: 50, left: 60, right: 70 } : 30
-    map.fitBounds(bounds, { padding, duration: 600 })
+    map.fitBounds(bounds, { padding, duration: prefersReducedMotion() ? 0 : 600 })
   }, [plan, ready])
 
   useEffect(() => {
@@ -336,9 +337,13 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     if (!route || !cp) return
     // Stacked (phone) layout: the map is above the list, so bring it back into view.
     if (map.getContainer().getBoundingClientRect().bottom < 80) {
-      map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'start' })
+      map
+        .getContainer()
+        .scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
     }
-    map.flyTo({ center: [cp.lon, cp.lat], zoom: Math.max(map.getZoom(), 8), duration: 700 })
+    const target = { center: [cp.lon, cp.lat] as [number, number], zoom: Math.max(map.getZoom(), 8) }
+    if (prefersReducedMotion()) map.jumpTo(target)
+    else map.flyTo({ ...target, duration: 700 })
     showPopup(map, route, cp)
   }, [focus, ready, plan])
 

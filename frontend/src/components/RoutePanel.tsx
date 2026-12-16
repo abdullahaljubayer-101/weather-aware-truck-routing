@@ -26,7 +26,7 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
   const byRank = [...plan.routes].sort((a, b) => a.rank - b.rank)
 
   return (
-    <section className="results" aria-label="Route comparison">
+    <section className="results" id="results" aria-label="Route comparison" tabIndex={-1}>
       <div className={`recommendation ${rec.safe_route_exists ? 'safe' : 'unsafe'}`} role="status">
         <p className="eyebrow">{rec.safe_route_exists ? 'Recommended' : 'No safe route'}</p>
         <h2>

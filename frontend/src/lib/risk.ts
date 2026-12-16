@@ -11,7 +11,7 @@ export interface LevelStyle {
 
 /** Ordered Low → No Travel, then Unknown. Index 0–4 matches the API's numeric levels. */
 export const LEVELS: readonly LevelStyle[] = [
-  { key: 'low', label: 'Low', color: '#2f9e5b', ink: '#ffffff' },
+  { key: 'low', label: 'Low', color: '#1f7a44', ink: '#ffffff' },
   { key: 'moderate', label: 'Moderate', color: '#e6c229', ink: '#1f1a05' },
   { key: 'high', label: 'High', color: '#f07f22', ink: '#1f1205' },
   { key: 'severe', label: 'Severe', color: '#d1281e', ink: '#ffffff' },

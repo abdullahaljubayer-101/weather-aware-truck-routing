@@ -13,8 +13,10 @@ from rest_framework.views import APIView
 
 from planner.api.presenters import present_plan
 from planner.api.serializers import GeocodeQuerySerializer, PlanRequestSerializer, PointQuerySerializer
+from planner.services.checkpoints import NO_BREAKS
 from planner.services.geo import Point
 from planner.services.geocoding import search_places
+from planner.services.hos import HOURS_OF_SERVICE
 from planner.services.planner import TripRequest, plan_trip
 from planner.services.timezones import timezone_at
 
@@ -63,11 +65,13 @@ class PlanView(APIView):
             departure=data["departure_time"],
             load_lb=data["load_weight_lb"],
             spacing_mi=data["checkpoint_spacing_mi"],
+            break_rule=HOURS_OF_SERVICE if data["rest_breaks"] else NO_BREAKS,
         )
         plan = plan_trip(trip)
         t_present = time.perf_counter()
         body = present_plan(plan)
         body["timezone"] = data["timezone"]
+        body["rest_breaks"] = data["rest_breaks"]
         present_ms = (time.perf_counter() - t_present) * 1000
         t = plan.timing
         logger.info(

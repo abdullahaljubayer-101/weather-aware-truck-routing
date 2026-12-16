@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from planner.services.checkpoints import PlacedStop
 from planner.services.geo import simplify
 from planner.services.planner import CheckpointResult, RouteResult, TripPlan
 from planner.services.risk import RiskLevel
@@ -64,6 +65,18 @@ def present_checkpoint(c: CheckpointResult) -> dict[str, Any]:
     }
 
 
+def present_stop(s: PlacedStop) -> dict[str, Any]:
+    return {
+        "kind": s.kind,
+        "mile": round(s.mile, 2),
+        "lat": round(s.lat, 5),
+        "lon": round(s.lon, 5),
+        "start": iso(s.start),
+        "end": iso(s.end),
+        "duration_s": round(s.duration_s),
+    }
+
+
 def present_route(r: RouteResult) -> dict[str, Any]:
     route, s = r.route, r.summary
     coords = simplify(route.coordinates, GEOMETRY_TOLERANCE_DEG)
@@ -75,6 +88,7 @@ def present_route(r: RouteResult) -> dict[str, Any]:
         "generated": route.generated,
         "distance_mi": round(route.distance_mi, 1),
         "duration_s": round(route.duration_s),
+        "travel_time_s": round(r.travel_s),
         "arrival_time": iso(r.arrival),
         "rank": r.rank,
         "geometry": {"type": "LineString", "coordinates": [[round(x, 5), round(y, 5)] for x, y in coords]},
@@ -84,6 +98,7 @@ def present_route(r: RouteResult) -> dict[str, Any]:
             "worst_level": _level(s.worst_level),
         },
         "checkpoints": [present_checkpoint(c) for c in r.checkpoints],
+        "stops": [present_stop(s) for s in r.stops],
     }
 
 

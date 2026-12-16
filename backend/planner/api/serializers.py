@@ -71,6 +71,8 @@ class PlanRequestSerializer(serializers.Serializer[dict[str, Any]]):
     departure_time = AwareDateTimeField()
     load_weight_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
     checkpoint_spacing_mi = serializers.ChoiceField(choices=list(ALLOWED_SPACINGS_MI))
+    # US federal hours of service: 30 min break after 8 h driving, 10 h off after 11 h (DECISIONS.md 3.5).
+    rest_breaks = serializers.BooleanField(required=False, default=True)
     # Display only: the zone the app shows trip times in (the origin's, from /api/timezone).
     timezone = serializers.CharField(max_length=64, required=False, default="UTC")
 

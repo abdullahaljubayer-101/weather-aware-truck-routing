@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react'
 import type { Checkpoint, PlanRequest, PlanResponse, PlannedRoute, Stop } from '../api/types'
+import { isHovered, type HoverTarget } from '../lib/hover'
 import { formatClock, formatDuration, formatMiles, zoneLabel } from '../lib/format'
 import { stopName, stopSummary } from '../lib/stops'
 import { describeCauses, levelStyle } from '../lib/risk'
@@ -17,6 +19,9 @@ interface Props {
   onSelect: (routeId: string) => void
   onFocusCheckpoint: (route: PlannedRoute, checkpoint: Checkpoint) => void
   onFocusStop: (route: PlannedRoute, stopIndex: number) => void
+  /** The checkpoint or stop highlighted on both the map and the table. */
+  hover?: HoverTarget | null
+  onHover?: (target: HoverTarget | null) => void
 }
 
 type Row = { kind: 'checkpoint'; cp: Checkpoint } | { kind: 'stop'; stop: Stop; index: number }
@@ -51,11 +56,33 @@ export function RoutePanel({
   onSelect,
   onFocusCheckpoint,
   onFocusStop,
+  hover = null,
+  onHover = () => {},
 }: Props) {
   const rec = plan.recommendation
   const recommended = plan.routes.find((r) => r.id === rec.route_id)
   const selected = plan.routes.find((r) => r.id === selectedId) ?? plan.routes[0]!
   const byRank = [...plan.routes].sort((a, b) => a.rank - b.rank)
+  const tbody = useRef<HTMLTableSectionElement>(null)
+
+  // A dot hovered on the map: bring its row into view (inside the panel only, never the page).
+  useEffect(() => {
+    if (hover?.from !== 'map') return
+    const row = tbody.current?.querySelector<HTMLElement>('tr.hovered')
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [hover])
+
+  const hoverProps = (kind: HoverTarget['kind'], index: number) => {
+    const target: HoverTarget = { routeId: selected.id, kind, index, from: 'table' }
+    return {
+      onMouseEnter: () => onHover(target),
+      onMouseLeave: () => onHover(null),
+      onFocus: () => onHover(target),
+      onBlur: () => onHover(null),
+    }
+  }
+  const rowClass = (kind: HoverTarget['kind'], index: number, base = '') =>
+    [base, isHovered(hover, selected.id, kind, index) ? 'hovered' : ''].filter(Boolean).join(' ') || undefined
 
   return (
     <section className="results" id="results" aria-label="Route comparison" tabIndex={-1}>
@@ -167,10 +194,14 @@ export function RoutePanel({
               <th scope="col">Wind / rain / snow</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={tbody}>
             {tableRows(selected).map((row) =>
               row.kind === 'stop' ? (
-                <tr key={`stop-${row.index}`} className="stop-row">
+                <tr
+                  key={`stop-${row.index}`}
+                  className={rowClass('stop', row.index, 'stop-row')}
+                  {...hoverProps('stop', row.index)}
+                >
                   <td>
                     <button type="button" className="link" onClick={() => onFocusStop(selected, row.index)}>
                       {Math.round(row.stop.mile)}
@@ -186,7 +217,11 @@ export function RoutePanel({
                   </td>
                 </tr>
               ) : (
-                <tr key={row.cp.index}>
+                <tr
+                  key={row.cp.index}
+                  className={rowClass('checkpoint', row.cp.index)}
+                  {...hoverProps('checkpoint', row.cp.index)}
+                >
                   <td>
                     <button
                       type="button"

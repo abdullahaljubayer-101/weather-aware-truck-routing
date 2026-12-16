@@ -134,3 +134,47 @@ describe('RoutePanel trip context', () => {
     expect(screen.queryByText(/ in Minneapolis\)/)).not.toBeInTheDocument()
   })
 })
+
+describe('RoutePanel hover', () => {
+  const base = { selectedId: 'r1', onSelect: vi.fn(), onFocusCheckpoint: vi.fn(), onFocusStop: vi.fn() }
+
+  it('reports the row under the pointer or keyboard focus, so the map can ring its dot', () => {
+    const onHover = vi.fn()
+    render(<RoutePanel {...base} plan={longPlan()} trip={makeRequest()} onHover={onHover} />)
+    const mile0 = screen.getByRole('button', { name: '0' })
+    fireEvent.mouseEnter(mile0.closest('tr')!)
+    expect(onHover).toHaveBeenLastCalledWith({ routeId: 'r1', kind: 'checkpoint', index: 0, from: 'table' })
+    fireEvent.mouseLeave(mile0.closest('tr')!)
+    expect(onHover).toHaveBeenLastCalledWith(null)
+    fireEvent.focus(screen.getByRole('button', { name: '480' }))
+    expect(onHover).toHaveBeenLastCalledWith({ routeId: 'r1', kind: 'stop', index: 0, from: 'table' })
+  })
+
+  it('highlights the row of a dot hovered on the map and scrolls it into view', () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    render(
+      <RoutePanel
+        {...base}
+        plan={longPlan()}
+        trip={makeRequest()}
+        hover={{ routeId: 'r1', kind: 'checkpoint', index: 0, from: 'map' }}
+      />,
+    )
+    const row = screen.getByRole('button', { name: '0' }).closest('tr')!
+    expect(row).toHaveClass('hovered')
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+  })
+
+  it('ignores a hover on another route', () => {
+    render(
+      <RoutePanel
+        {...base}
+        plan={longPlan()}
+        trip={makeRequest()}
+        hover={{ routeId: 'r9', kind: 'checkpoint', index: 0, from: 'map' }}
+      />,
+    )
+    expect(document.querySelector('tr.hovered')).toBeNull()
+  })
+})

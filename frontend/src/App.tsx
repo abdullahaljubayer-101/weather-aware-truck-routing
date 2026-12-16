@@ -8,6 +8,7 @@ import { PlanError, PlanLoading } from './components/PlanStatus'
 import { RoutePanel } from './components/RoutePanel'
 import { TripForm, type FieldErrors } from './components/TripForm'
 import { formatClock, formatMiles } from './lib/format'
+import type { HoverTarget } from './lib/hover'
 import { pointAtMile, truckMileAt } from './lib/geometry'
 import { describeFailure } from './lib/errors'
 import { prefersReducedMotion } from './lib/motion'
@@ -45,6 +46,7 @@ export default function App() {
   const inFlight = useRef<{ controller: AbortController; key: string } | null>(null)
   const [draftKey, setDraftKey] = useState('')
   const onDraftChange = useCallback((key: string) => setDraftKey(key), [])
+  const [hover, setHover] = useState<HoverTarget | null>(null)
   const [destZone, setDestZone] = useState<{ plan: PlanResponse; zone: string } | null>(null)
 
   // Wakes the API (serverless cold start) while the user fills the form.
@@ -184,6 +186,8 @@ export default function App() {
               setSelectedId(route.id)
               setFocus({ routeId: route.id, index, kind: 'stop', nonce: Date.now() })
             }}
+            hover={hover}
+            onHover={setHover}
           />
         )}
         <footer className="footer muted small">
@@ -210,6 +214,8 @@ export default function App() {
                 hour={hour}
                 heatVisible={heatVisible}
                 truck={truck?.point ?? null}
+                hover={hover}
+                onHover={setHover}
               />
             </Suspense>
           </MapErrorBoundary>

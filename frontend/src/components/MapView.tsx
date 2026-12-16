@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Checkpoint, PlanResponse, PlannedRoute, Stop } from '../api/types'
 import { riskSegments } from '../lib/geometry'
 import { heatRaster, paintHeat, type Corners, type HeatRaster } from '../lib/heatmap'
+import type { HoverTarget } from '../lib/hover'
 import { checkpointPopup, stopPopup } from '../lib/popup'
 import { stopName } from '../lib/stops'
 import { prefersReducedMotion } from '../lib/motion'
@@ -46,6 +47,9 @@ interface Props {
   heatVisible: boolean
   /** Where the selected route's truck is at `hour`, or null. */
   truck: [number, number] | null
+  /** The checkpoint or stop highlighted on both the map and the table. */
+  hover?: HoverTarget | null
+  onHover?: (target: HoverTarget | null) => void
 }
 
 type FC = GeoJSON.FeatureCollection
@@ -95,6 +99,8 @@ const NOWHERE: Corners = [
   [-1, -1],
 ]
 
+const NO_HOVER = ['==', ['get', 'route_id'], ''] as never
+
 function addLayers(map: MapLibreMap, heatCanvas: HTMLCanvasElement) {
   for (const id of ['route-lines', 'route-segments', 'checkpoints', 'route-labels']) {
     map.addSource(id, { type: 'geojson', data: empty })
@@ -142,6 +148,19 @@ function addLayers(map: MapLibreMap, heatCanvas: HTMLCanvasElement) {
       'circle-stroke-color': '#ffffff',
       'circle-stroke-width': 1.5,
       'circle-radius': 4,
+    },
+  })
+  // A ring around the hovered checkpoint (the filter picks it; nothing matches by default).
+  map.addLayer({
+    id: 'checkpoint-hover',
+    type: 'circle',
+    source: 'checkpoints',
+    filter: NO_HOVER,
+    paint: {
+      'circle-color': levelColorExpression() as never,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 6, 10, 11] as never,
+      'circle-stroke-color': '#1e293b',
+      'circle-stroke-width': 3,
     },
   })
   map.addLayer({
@@ -214,7 +233,17 @@ function webglAvailable(): boolean {
   }
 }
 
-export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, heatVisible, truck }: Props) {
+export default function MapView({
+  plan,
+  selectedId,
+  onSelectRoute,
+  focus,
+  hour,
+  heatVisible,
+  truck,
+  hover = null,
+  onHover,
+}: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const popupRef = useRef<Popup | null>(null)
@@ -226,6 +255,7 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
   const planRef = useRef(plan)
   const hourRef = useRef(hour)
   const onSelectRef = useRef(onSelectRoute)
+  const onHoverRef = useRef(onHover)
   const [ready, setReady] = useState(false)
   const [mapError] = useState(() =>
     webglAvailable() ? null : 'The map cannot be shown: this browser has WebGL turned off or unsupported.',
@@ -235,6 +265,7 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
   useEffect(() => {
     planRef.current = plan
     onSelectRef.current = onSelectRoute
+    onHoverRef.current = onHover
   })
 
   function showPopup(map: MapLibreMap, route: PlannedRoute, cp: Checkpoint) {
@@ -302,6 +333,13 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
       const id = e.features?.[0]?.properties.route_id
       if (typeof id === 'string') onSelectRef.current(id)
     })
+    map.on('mousemove', 'checkpoints', (e: MapLayerMouseEvent) => {
+      const p = e.features?.[0]?.properties
+      if (typeof p?.route_id === 'string' && typeof p.index === 'number') {
+        onHoverRef.current?.({ routeId: p.route_id, kind: 'checkpoint', index: p.index, from: 'map' })
+      }
+    })
+    map.on('mouseleave', 'checkpoints', () => onHoverRef.current?.(null))
     for (const layer of ['checkpoints', 'route-hit']) {
       map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'))
       map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''))
@@ -362,7 +400,7 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     if (!map || !ready || !plan || !selectedId) return
     const route = plan.routes.find((r) => r.id === selectedId)
     if (!route) return
-    stopMarkersRef.current = route.stops.map((stop) => {
+    stopMarkersRef.current = route.stops.map((stop, i) => {
       const el = document.createElement('button')
       el.type = 'button'
       el.className = `stop-marker ${stop.kind}`
@@ -373,9 +411,36 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
         e.stopPropagation()
         showStopPopup(map, route, stop)
       })
+      const target: HoverTarget = { routeId: route.id, kind: 'stop', index: i, from: 'map' }
+      el.addEventListener('mouseenter', () => onHoverRef.current?.(target))
+      el.addEventListener('mouseleave', () => onHoverRef.current?.(null))
       return new Marker({ element: el }).setLngLat([stop.lon, stop.lat]).addTo(map)
     })
   }, [plan, selectedId, ready])
+
+  // Hover: ring the checkpoint on the map, or lift the rest-stop marker.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    map.setFilter(
+      'checkpoint-hover',
+      hover?.kind === 'checkpoint'
+        ? ([
+            'all',
+            ['==', ['get', 'route_id'], hover.routeId],
+            ['==', ['get', 'index'], hover.index],
+          ] as never)
+        : NO_HOVER,
+    )
+    stopMarkersRef.current.forEach((m, i) =>
+      m
+        .getElement()
+        .classList.toggle(
+          'hovered',
+          hover?.kind === 'stop' && hover.routeId === selectedId && hover.index === i,
+        ),
+    )
+  }, [hover, ready, selectedId, plan])
 
   // Slider: repaint the heatmap image for the new hour (a few ms; the layout is reused).
   useEffect(() => {

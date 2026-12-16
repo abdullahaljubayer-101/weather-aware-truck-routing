@@ -831,7 +831,21 @@ input {
   color: #fff;
 }
 
-.checkpoints tr.stop-row td {
+.checkpoints .checkpoints tbody tr.hovered td {
+  background: #dbeafe;
+}
+
+.checkpoints tbody tr.hovered td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+
+/* `scale`, not `transform`: MapLibre positions markers with an inline transform. */
+.stop-marker.hovered {
+  scale: 1.25;
+  box-shadow: 0 0 0 3px #1e293b;
+}
+
+tr.stop-row td {
   background: #eef2ff;
 }
 

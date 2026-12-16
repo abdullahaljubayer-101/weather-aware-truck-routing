@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, getHealth, planTrip } from './api/client'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, getHealth, getTimezone, planTrip } from './api/client'
 import type { PlanRequest, PlanResponse } from './api/types'
 import { HeatmapControls } from './components/HeatmapControls'
 import { MapErrorBoundary } from './components/MapErrorBoundary'
@@ -20,9 +20,9 @@ const MapView = lazy(() => import('./components/MapView'))
 
 type PlanState =
   | { kind: 'idle' }
-  | { kind: 'loading'; startedAt: number }
-  | { kind: 'done'; plan: PlanResponse }
-  | { kind: 'error'; message: string; retryable: boolean; request: PlanRequest }
+  | { kind: 'loading'; startedAt: number; key: string }
+  | { kind: 'done'; plan: PlanResponse; request: PlanRequest; key: string }
+  | { kind: 'error'; message: string; retryable: boolean; request: PlanRequest; key: string }
 
 function fieldErrorsFrom(error: ApiError): FieldErrors {
   const out: FieldErrors = {}
@@ -42,7 +42,10 @@ export default function App() {
   const [apiDown, setApiDown] = useState(false)
   const [hour, setHour] = useState(0)
   const [heatVisible, setHeatVisible] = useState(true)
-  const inFlight = useRef<AbortController | null>(null)
+  const inFlight = useRef<{ controller: AbortController; key: string } | null>(null)
+  const [draftKey, setDraftKey] = useState('')
+  const onDraftChange = useCallback((key: string) => setDraftKey(key), [])
+  const [destZone, setDestZone] = useState<{ plan: PlanResponse; zone: string } | null>(null)
 
   // Wakes the API (serverless cold start) while the user fills the form.
   useEffect(() => {
@@ -65,29 +68,47 @@ export default function App() {
       results?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }, [planForFocus])
 
+  // After a plan, find the destination's own zone so the arrival can be shown in local time there too.
+  const donePlan = state.kind === 'done' ? state : null
+  useEffect(() => {
+    if (!donePlan) return
+    const { plan, request } = donePlan
+    const dest = request.destination
+    if (dest.timezone) return // known already (example trips)
+    const controller = new AbortController()
+    getTimezone(dest.lat, dest.lon, controller.signal)
+      .then((zone) => setDestZone({ plan, zone }))
+      .catch(() => {}) // optional extra: the origin-zone arrival is already shown
+    return () => controller.abort()
+  }, [donePlan])
+
   function cancel() {
-    inFlight.current?.abort()
+    inFlight.current?.controller.abort()
     inFlight.current = null
     setState({ kind: 'idle' })
   }
 
-  async function submit(request: PlanRequest) {
-    inFlight.current?.abort()
+  async function submit(request: PlanRequest, key: string) {
+    // A second press (double-click) for the same trip while it is loading changes nothing.
+    if (inFlight.current?.key === key) return
+    inFlight.current?.controller.abort()
     const controller = new AbortController()
-    inFlight.current = controller
+    inFlight.current = { controller, key }
     setServerErrors({})
-    setState({ kind: 'loading', startedAt: Date.now() })
+    setState({ kind: 'loading', startedAt: Date.now(), key })
     try {
       const plan = await planTrip(request, controller.signal)
       setApiDown(false)
       setSelectedId(plan.recommendation.route_id)
       setFocus(null)
       setHour(0)
-      setState({ kind: 'done', plan })
+      setState({ kind: 'done', plan, request, key })
     } catch (e) {
       if (controller.signal.aborted) return
       if (e instanceof ApiError && e.code === 'validation_error') setServerErrors(fieldErrorsFrom(e))
-      setState({ kind: 'error', ...describeFailure(e), request })
+      setState({ kind: 'error', ...describeFailure(e), request, key })
+    } finally {
+      if (inFlight.current?.controller === controller) inFlight.current = null
     }
   }
 
@@ -126,17 +147,33 @@ export default function App() {
             The routing server is not reachable right now. You can still fill in the trip and try again.
           </p>
         )}
-        <TripForm busy={state.kind === 'loading'} serverErrors={serverErrors} onSubmit={submit} />
+        <TripForm
+          busy={state.kind === 'loading'}
+          serverErrors={serverErrors}
+          onSubmit={submit}
+          onDraftChange={onDraftChange}
+        />
         {state.kind === 'error' && (
           <PlanError
             message={state.message}
-            onRetry={state.retryable ? () => void submit(state.request) : null}
+            onRetry={state.retryable ? () => void submit(state.request, state.key) : null}
           />
         )}
         {state.kind === 'loading' && <PlanLoading startedAt={state.startedAt} onCancel={cancel} />}
-        {plan && selectedId && (
+        {state.kind === 'loading' && draftKey !== state.key && (
+          <p className="stale-note" role="status">
+            You changed the trip while it was being planned. These results will be for the details you sent;
+            press Plan routes again for the new ones.
+          </p>
+        )}
+        {state.kind === 'done' && selectedId && (
           <RoutePanel
-            plan={plan}
+            plan={state.plan}
+            trip={state.request}
+            stale={draftKey !== state.key}
+            destZone={
+              state.request.destination.timezone ?? (destZone?.plan === state.plan ? destZone.zone : null)
+            }
             selectedId={selectedId}
             onSelect={setSelectedId}
             onFocusCheckpoint={(route, cp) => {

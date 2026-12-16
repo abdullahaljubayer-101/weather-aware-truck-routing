@@ -1,4 +1,4 @@
-import type { Checkpoint, PlanResponse, PlannedRoute, Stop } from '../api/types'
+import type { Checkpoint, PlanRequest, PlanResponse, PlannedRoute, Stop } from '../api/types'
 import { formatClock, formatDuration, formatMiles, zoneLabel } from '../lib/format'
 import { stopName, stopSummary } from '../lib/stops'
 import { describeCauses, levelStyle } from '../lib/risk'
@@ -6,6 +6,12 @@ import { RiskBar } from './RiskBar'
 
 interface Props {
   plan: PlanResponse
+  /** The request these results answer (the form may have changed since). */
+  trip: PlanRequest
+  /** True when the form no longer matches `trip`. */
+  stale?: boolean
+  /** The destination's zone, when known, to show the arrival in local time there too. */
+  destZone?: string | null
   selectedId: string
   onSelect: (routeId: string) => void
   onFocusCheckpoint: (route: PlannedRoute, checkpoint: Checkpoint) => void
@@ -33,7 +39,18 @@ function LevelBadge({ level }: { level: Checkpoint['level'] }) {
   )
 }
 
-export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint, onFocusStop }: Props) {
+const town = (label: string) => label.split(',')[0]!
+
+export function RoutePanel({
+  plan,
+  trip,
+  stale = false,
+  destZone = null,
+  selectedId,
+  onSelect,
+  onFocusCheckpoint,
+  onFocusStop,
+}: Props) {
   const rec = plan.recommendation
   const recommended = plan.routes.find((r) => r.id === rec.route_id)
   const selected = plan.routes.find((r) => r.id === selectedId) ?? plan.routes[0]!
@@ -50,9 +67,17 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint, onFo
         <p>{rec.reason}</p>
       </div>
 
-      <p className="muted small">
-        Times are in {zoneLabel(plan.timezone)}, the origin&apos;s local time. Departure{' '}
-        {formatClock(plan.departure_time, plan.timezone)}.
+      {stale && (
+        <p className="stale-note" role="status">
+          The trip details have changed since this plan. Press Plan routes to update it.
+        </p>
+      )}
+
+      <p className="trip-summary muted small">
+        {town(trip.origin.label)} → {town(trip.destination.label)} · leaves{' '}
+        {formatClock(plan.departure_time, plan.timezone)} · {plan.load_weight_lb.toLocaleString('en-US')} lb ·
+        weather every {plan.checkpoint_spacing_mi} mi · rest breaks {plan.rest_breaks ? 'on' : 'off'}. Times
+        are in {zoneLabel(plan.timezone)}, local time at the start.
       </p>
 
       {plan.warnings.length > 0 && (
@@ -85,7 +110,17 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint, onFo
                 <span className="route-stats">
                   <span>{formatMiles(route.distance_mi)}</span>
                   <span>{formatDuration(route.duration_s)} driving</span>
-                  <span>Arrive {formatClock(route.arrival_time, plan.timezone)}</span>
+                  <span>
+                    Arrive {formatClock(route.arrival_time, plan.timezone)}
+                    {destZone &&
+                      formatClock(route.arrival_time, destZone) !==
+                        formatClock(route.arrival_time, plan.timezone) && (
+                        <span className="muted">
+                          {' '}
+                          ({formatClock(route.arrival_time, destZone)} in {town(trip.destination.label)})
+                        </span>
+                      )}
+                  </span>
                 </span>
                 {stopSummary(route) && <span className="route-stops">Rest stops: {stopSummary(route)}</span>}
                 <RiskBar summary={s} total={route.distance_mi} />

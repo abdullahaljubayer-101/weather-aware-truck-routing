@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { makePlan } from './test/plan'
@@ -164,6 +164,31 @@ describe('App', () => {
     expect(signal?.aborted).toBe(true)
     expect(screen.queryByText(/Finding routes/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Plan routes' })).toBeEnabled()
+  })
+
+  it('sends one plan request for a double-click', async () => {
+    const fetchMock = stubApi(() => new Promise<Response>(() => {}))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Chicago → Minneapolis' }))
+    const plan = screen.getByRole('button', { name: 'Plan routes' })
+    fireEvent.click(plan)
+    fireEvent.click(plan)
+    await screen.findByText(/Finding routes/)
+    expect(fetchMock.mock.calls.filter((c) => c[0].endsWith('/api/plan'))).toHaveLength(1)
+  })
+
+  it('says when the form changes while a plan loads and after it arrives', async () => {
+    let finish: (r: Response) => void = () => {}
+    stubApi(() => new Promise<Response>((r) => (finish = r)))
+    render(<App />)
+    await planExample()
+    await screen.findByText(/Finding routes/)
+    fireEvent.change(screen.getByLabelText('Load weight (lb)'), { target: { value: '30000' } })
+    expect(screen.getByText(/You changed the trip while it was being planned/)).toBeInTheDocument()
+    await act(async () => finish(new Response(JSON.stringify(makePlan()))))
+    expect(await screen.findByText(/The trip details have changed since this plan/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Load weight (lb)'), { target: { value: '45000' } })
+    expect(screen.queryByText(/The trip details have changed/)).toBeNull() // back to what was planned
   })
 
   it('warns when the API cannot be reached on load', async () => {

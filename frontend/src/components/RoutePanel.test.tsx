@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Stop } from '../api/types'
-import { makeCheckpoint, makePlan, makeRoute } from '../test/plan'
+import { makeCheckpoint, makePlan, makeRequest, makeRoute } from '../test/plan'
 import { RoutePanel } from './RoutePanel'
 
 const at = (h: number) => new Date(Date.UTC(2026, 11, 16, 15) + h * 3_600_000).toISOString()
@@ -47,6 +47,7 @@ describe('RoutePanel rest stops', () => {
   it('sums the stops on the route card and keeps drive time apart', () => {
     render(
       <RoutePanel
+        trip={makeRequest()}
         plan={longPlan()}
         selectedId="r1"
         onSelect={vi.fn()}
@@ -63,6 +64,7 @@ describe('RoutePanel rest stops', () => {
     const onFocusStop = vi.fn()
     render(
       <RoutePanel
+        trip={makeRequest()}
         plan={longPlan()}
         selectedId="r1"
         onSelect={vi.fn()}
@@ -84,6 +86,7 @@ describe('RoutePanel rest stops', () => {
   it('shows no stop line when the trip needs none', () => {
     render(
       <RoutePanel
+        trip={makeRequest()}
         plan={makePlan()}
         selectedId="r2"
         onSelect={vi.fn()}
@@ -93,5 +96,35 @@ describe('RoutePanel rest stops', () => {
     )
     expect(screen.queryByText(/Rest stops:/)).not.toBeInTheDocument()
     expect(screen.queryByText('Break')).not.toBeInTheDocument()
+  })
+})
+
+describe('RoutePanel trip context', () => {
+  const props = { selectedId: 'r2', onSelect: vi.fn(), onFocusCheckpoint: vi.fn(), onFocusStop: vi.fn() }
+
+  it('says which trip the results are for', () => {
+    render(<RoutePanel {...props} plan={makePlan()} trip={makeRequest()} />)
+    expect(screen.getByText(/Chicago → Minneapolis · leaves Wed, 9:00 AM CST · 45,000 lb/)).toHaveTextContent(
+      'weather every 10 mi · rest breaks on. Times are in Central Time, local time at the start.',
+    )
+  })
+
+  it('flags results that no longer match the form', () => {
+    render(<RoutePanel {...props} plan={makePlan()} trip={makeRequest()} stale />)
+    expect(
+      screen.getByText('The trip details have changed since this plan. Press Plan routes to update it.'),
+    ).toHaveAttribute('role', 'status')
+  })
+
+  it('adds the arrival in local time at a destination in another zone', () => {
+    const trip = makeRequest({ destination: { label: 'Denver, Colorado', lat: 39.74, lon: -104.99 } })
+    render(<RoutePanel {...props} plan={makePlan()} trip={trip} destZone="America/Denver" />)
+    // Arrival 16:00Z: 10:00 AM in Chicago, 9:00 AM in Denver.
+    expect(screen.getAllByText('(Wed, 9:00 AM MST in Denver)')).toHaveLength(2)
+  })
+
+  it('adds nothing when the destination keeps the same clock', () => {
+    render(<RoutePanel {...props} plan={makePlan()} trip={makeRequest()} destZone="America/Chicago" />)
+    expect(screen.queryByText(/ in Minneapolis\)/)).not.toBeInTheDocument()
   })
 })

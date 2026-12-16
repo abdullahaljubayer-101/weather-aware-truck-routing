@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getTimezone } from '../api/client'
 import type { Place, PlanRequest } from '../api/types'
 import { browserZone, fromZonedInputValue, nextWholeHour, toZonedInputValue, zoneLabel } from '../lib/format'
@@ -26,10 +26,12 @@ interface TripZone {
 interface Props {
   busy: boolean
   serverErrors: FieldErrors
-  onSubmit: (request: PlanRequest) => void
+  /** `key` identifies the form's contents, so the app can tell when results no longer match it. */
+  onSubmit: (request: PlanRequest, key: string) => void
+  onDraftChange?: (key: string) => void
 }
 
-export function TripForm({ busy, serverErrors, onSubmit }: Props) {
+export function TripForm({ busy, serverErrors, onSubmit, onDraftChange }: Props) {
   const [origin, setOrigin] = useState<Place | null>(null)
   const [destination, setDestination] = useState<Place | null>(null)
   const [zone, setZone] = useState<TripZone>(() => ({ name: browserZone(), source: 'viewer' }))
@@ -41,6 +43,17 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [mountedAt] = useState(() => Date.now())
   const lookup = useRef<{ controller: AbortController; done: Promise<string> } | null>(null)
+
+  const draftKey = JSON.stringify([
+    origin && [origin.lat, origin.lon],
+    destination && [destination.lat, destination.lon],
+    departure,
+    zone.name,
+    load.trim(),
+    spacing,
+    restBreaks,
+  ])
+  useEffect(() => onDraftChange?.(draftKey), [draftKey, onDraftChange])
 
   // Bounds for the picker in the trip zone (the server re-checks against its own clock).
   const minDeparture = toZonedInputValue(new Date(mountedAt - HOUR_MS), zone.name)
@@ -115,7 +128,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
     const zoneName = lookup.current ? await lookup.current.done : zone.name
     const { request, errors: found } = validate(zoneName)
     setErrors(found)
-    if (request) onSubmit(request)
+    if (request) onSubmit(request, draftKey)
   }
 
   // The departure is always read as local time at the start. Until a start is chosen there is no zone to name.

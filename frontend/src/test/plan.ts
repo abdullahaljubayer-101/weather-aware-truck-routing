@@ -1,4 +1,4 @@
-import type { Checkpoint, LevelKey, PlanResponse, PlannedRoute } from '../api/types'
+import type { Checkpoint, LevelKey, PlanRequest, PlanResponse, PlannedRoute } from '../api/types'
 
 const ZERO: Record<LevelKey, number> = { low: 0, moderate: 0, high: 0, severe: 0, no_travel: 0, unknown: 0 }
 
@@ -81,6 +81,19 @@ export function makePlan(over: Partial<PlanResponse> = {}): PlanResponse {
     warnings: [],
     timing_ms: { routing: 1200, weather: 800, compute: 90, total: 2100 },
     attribution: [],
+    ...over,
+  }
+}
+
+export function makeRequest(over: Partial<PlanRequest> = {}): PlanRequest {
+  return {
+    origin: { label: 'Chicago, Illinois', lat: 41.8781, lon: -87.6298, timezone: 'America/Chicago' },
+    destination: { label: 'Minneapolis, Minnesota', lat: 44.9778, lon: -93.265 },
+    departure_time: '2026-12-16T15:00:00.000Z',
+    load_weight_lb: 45000,
+    checkpoint_spacing_mi: 10,
+    rest_breaks: true,
+    timezone: 'America/Chicago',
     ...over,
   }
 }

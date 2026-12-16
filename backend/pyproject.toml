@@ -30,4 +30,5 @@ django_settings_module = "config.settings"
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
-addopts = "-q --strict-markers"
+addopts = "-q --strict-markers -m 'not live'"
+markers = ["live: calls the real providers over the network (run with: pytest -m live -s)"]

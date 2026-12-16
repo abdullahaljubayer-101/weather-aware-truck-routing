@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Heatmap } from '../api/types'
+import { formatClock } from '../lib/format'
 import { levelCounts } from '../lib/heatmap'
 import { LEVELS } from '../lib/risk'
 
-const clock = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZoneName: 'short',
-})
 const PLAY_STEP_MS = 600
 
 interface Props {
@@ -18,13 +13,15 @@ interface Props {
   visible: boolean
   onVisible: (visible: boolean) => void
   truckNote: string | null
+  /** Zone the clock is shown in (the trip's). */
+  zone: string
 }
 
-export function HeatmapControls({ heatmap, hour, onHour, visible, onVisible, truckNote }: Props) {
+export function HeatmapControls({ heatmap, hour, onHour, visible, onVisible, truckNote, zone }: Props) {
   const [playing, setPlaying] = useState(false)
   const last = heatmap.hours - 1
   const at = new Date(Date.parse(heatmap.start_time) + hour * 3_600_000)
-  const label = `${clock.format(at)} (+${hour} h)`
+  const label = `${formatClock(at, zone)} (+${hour} h)`
   const counts = levelCounts(heatmap, hour)
 
   // One steady timer per play session; it reads the latest hour and callback through a ref.

@@ -8,6 +8,8 @@ import { TripForm, type FieldErrors } from './components/TripForm'
 import { formatMiles } from './lib/format'
 import { pointAtMile, truckMileAt } from './lib/geometry'
 
+const CONTACT_EMAIL = __CONTACT_EMAIL__
+
 // MapLibre is the largest dependency; load it after the form is on screen.
 const MapView = lazy(() => import('./components/MapView'))
 
@@ -32,7 +34,6 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [focus, setFocus] = useState<CheckpointFocus | null>(null)
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
-  const [contact, setContact] = useState<string | null>(null)
   const [apiDown, setApiDown] = useState(false)
   const [hour, setHour] = useState(0)
   const [heatVisible, setHeatVisible] = useState(true)
@@ -42,7 +43,7 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController()
     getHealth(controller.signal)
-      .then((h) => setContact(h.contact_email))
+      .then(() => setApiDown(false))
       .catch(() => {
         if (!controller.signal.aborted) setApiDown(true)
       })
@@ -129,9 +130,9 @@ export default function App() {
             Map © OpenStreetMap contributors · Tiles: OpenFreeMap · Routing: Valhalla (FOSSGIS), OSRM ·
             Weather: Open-Meteo.com · Places: Photon
           </p>
-          {contact && (
+          {CONTACT_EMAIL && (
             <p>
-              Contact: <a href={`mailto:${contact}`}>{contact}</a>
+              Contact: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
             </p>
           )}
         </footer>
@@ -159,6 +160,7 @@ export default function App() {
             visible={heatVisible}
             onVisible={setHeatVisible}
             truckNote={truck?.note ?? null}
+            zone={plan.timezone}
           />
         )}
       </main>

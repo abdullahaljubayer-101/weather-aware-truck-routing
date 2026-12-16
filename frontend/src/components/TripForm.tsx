@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { getTimezone } from '../api/client'
 import type { Place, PlanRequest } from '../api/types'
-import { fromLocalInputValue, nextWholeHour, timeZoneName, toLocalInputValue } from '../lib/format'
+import { browserZone, fromZonedInputValue, nextWholeHour, toZonedInputValue, zoneLabel } from '../lib/format'
 import { EXAMPLES } from '../lib/examples'
+import { haversineMi } from '../lib/geometry'
 import { PlaceSearch } from './PlaceSearch'
 
 const SPACINGS = [10, 25, 50] as const
@@ -9,10 +11,17 @@ type Spacing = (typeof SPACINGS)[number]
 const MAX_LOAD_LB = 120_000
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
+const MIN_TRIP_MI = 0.5
 
 export type FieldErrors = Partial<
   Record<'origin' | 'destination' | 'departure_time' | 'load_weight_lb' | 'checkpoint_spacing_mi', string>
 >
+
+/** The zone the departure is entered in: the origin's once known, the viewer's until then. */
+interface TripZone {
+  name: string
+  source: 'viewer' | 'origin' | 'looking-up' | 'fallback'
+}
 
 interface Props {
   busy: boolean
@@ -23,22 +32,57 @@ interface Props {
 export function TripForm({ busy, serverErrors, onSubmit }: Props) {
   const [origin, setOrigin] = useState<Place | null>(null)
   const [destination, setDestination] = useState<Place | null>(null)
-  const [departure, setDeparture] = useState(() => toLocalInputValue(nextWholeHour()))
+  const [zone, setZone] = useState<TripZone>(() => ({ name: browserZone(), source: 'viewer' }))
+  const [departure, setDeparture] = useState(() => toZonedInputValue(nextWholeHour(), browserZone()))
+  const [departureEdited, setDepartureEdited] = useState(false)
   const [load, setLoad] = useState('45000')
   const [spacing, setSpacing] = useState<Spacing>(25)
   const [errors, setErrors] = useState<FieldErrors>({})
+  const [mountedAt] = useState(() => Date.now())
+  const lookup = useRef<{ controller: AbortController; done: Promise<string> } | null>(null)
 
-  // Bounds for the picker, fixed when the form mounts (the server re-checks against its own clock).
-  const [[minDeparture, maxDeparture]] = useState(() => {
-    const now = Date.now()
-    return [toLocalInputValue(new Date(now - HOUR_MS)), toLocalInputValue(new Date(now + 7 * DAY_MS))]
-  })
+  // Bounds for the picker in the trip zone (the server re-checks against its own clock).
+  const minDeparture = toZonedInputValue(new Date(mountedAt - HOUR_MS), zone.name)
+  const maxDeparture = toZonedInputValue(new Date(mountedAt + 7 * DAY_MS), zone.name)
 
-  function validate(): { request?: PlanRequest; errors: FieldErrors } {
+  function applyZone(name: string, source: TripZone['source']) {
+    setZone({ name, source })
+    // Until the user sets a time, suggest the next whole hour in the trip's own clock.
+    if (!departureEdited) setDeparture(toZonedInputValue(nextWholeHour(), name))
+  }
+
+  function changeOrigin(place: Place | null) {
+    setOrigin(place)
+    lookup.current?.controller.abort()
+    lookup.current = null
+    if (!place) return applyZone(browserZone(), 'viewer')
+    if (place.timezone) return applyZone(place.timezone, 'origin')
+    const controller = new AbortController()
+    setZone((z) => ({ ...z, source: 'looking-up' }))
+    const done = getTimezone(place.lat, place.lon, controller.signal).then(
+      (name) => {
+        applyZone(name, 'origin')
+        return name
+      },
+      () => {
+        if (controller.signal.aborted) return browserZone()
+        applyZone(browserZone(), 'fallback')
+        return browserZone()
+      },
+    )
+    lookup.current = { controller, done }
+  }
+
+  function validate(zoneName: string): { request?: PlanRequest; errors: FieldErrors } {
     const found: FieldErrors = {}
     if (!origin) found.origin = 'Pick a starting place from the list.'
     if (!destination) found.destination = 'Pick a destination from the list.'
-    const when = fromLocalInputValue(departure)
+    else if (
+      origin &&
+      haversineMi([origin.lon, origin.lat], [destination.lon, destination.lat]) < MIN_TRIP_MI
+    )
+      found.destination = 'Choose a destination different from the starting place.'
+    const when = fromZonedInputValue(departure, zoneName)
     if (!when) found.departure_time = 'Enter a departure date and time.'
     else if (when.getTime() < Date.now() - HOUR_MS)
       found.departure_time = 'Departure can be at most 1 hour ago.'
@@ -58,16 +102,26 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
         departure_time: when.toISOString(),
         load_weight_lb: loadLb,
         checkpoint_spacing_mi: spacing,
+        timezone: zoneName,
       },
     }
   }
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault()
-    const { request, errors: found } = validate()
+    // If the origin's zone is still being looked up, wait for it: the departure is read in it.
+    const zoneName = lookup.current ? await lookup.current.done : zone.name
+    const { request, errors: found } = validate(zoneName)
     setErrors(found)
     if (request) onSubmit(request)
   }
+
+  const zoneText =
+    zone.source === 'looking-up'
+      ? "finding the starting place's time zone…"
+      : zone.source === 'origin'
+        ? zoneLabel(zone.name)
+        : `your time, ${zoneLabel(zone.name)}`
 
   const err = (k: keyof FieldErrors) => errors[k] ?? serverErrors[k]
 
@@ -81,7 +135,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
             type="button"
             className="chip"
             onClick={() => {
-              setOrigin(ex.origin)
+              changeOrigin(ex.origin)
               setDestination(ex.destination)
               setErrors({})
             }}
@@ -94,7 +148,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
         label="From"
         placeholder="City or address"
         value={origin}
-        onChange={setOrigin}
+        onChange={changeOrigin}
         error={err('origin')}
       />
       <PlaceSearch
@@ -106,7 +160,7 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
       />
       <div className="field">
         <label htmlFor="departure">
-          Departure <span className="muted">({timeZoneName()})</span>
+          Departure <span className="muted">({zoneText})</span>
         </label>
         <input
           id="departure"
@@ -117,8 +171,14 @@ export function TripForm({ busy, serverErrors, onSubmit }: Props) {
           step={900}
           aria-invalid={err('departure_time') ? true : undefined}
           aria-describedby={err('departure_time') ? 'departure-error' : undefined}
-          onChange={(e) => setDeparture(e.target.value)}
+          onChange={(e) => {
+            setDeparture(e.target.value)
+            setDepartureEdited(true)
+          }}
         />
+        {zone.source === 'fallback' && (
+          <p className="field-hint">Could not get the starting place&apos;s time zone, so times use yours.</p>
+        )}
         {err('departure_time') && (
           <p id="departure-error" className="field-error">
             {err('departure_time')}

@@ -12,21 +12,20 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from planner.api.presenters import present_plan
-from planner.api.serializers import GeocodeQuerySerializer, PlanRequestSerializer
+from planner.api.serializers import GeocodeQuerySerializer, PlanRequestSerializer, PointQuerySerializer
 from planner.services.geo import Point
 from planner.services.geocoding import search_places
 from planner.services.planner import TripRequest, plan_trip
+from planner.services.timezones import timezone_at
 
 logger = logging.getLogger(__name__)
 
 
 class HealthView(APIView):
-    """Liveness probe; the app also calls it on load to wake the server and get the footer contact."""
+    """Liveness probe only. The app also calls it on load to wake a cold serverless function."""
 
     def get(self, request: Request) -> Response:
-        return Response(
-            {"status": "ok", "version": settings.APP_VERSION, "contact_email": settings.CONTACT_EMAIL or None}
-        )
+        return Response({"status": "ok", "version": settings.APP_VERSION})
 
 
 class GeocodeView(APIView):
@@ -37,6 +36,17 @@ class GeocodeView(APIView):
         serializer.is_valid(raise_exception=True)
         places = search_places(serializer.validated_data["q"])
         return Response({"results": [asdict(p) for p in places]})
+
+
+class TimezoneView(APIView):
+    """`GET /api/timezone?lat=..&lon=..` → the IANA zone there, to show trip times in local time."""
+
+    def get(self, request: Request) -> Response:
+        serializer = PointQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            {"timezone": timezone_at(serializer.validated_data["lat"], serializer.validated_data["lon"])}
+        )
 
 
 class PlanView(APIView):
@@ -57,6 +67,7 @@ class PlanView(APIView):
         plan = plan_trip(trip)
         t_present = time.perf_counter()
         body = present_plan(plan)
+        body["timezone"] = data["timezone"]
         present_ms = (time.perf_counter() - t_present) * 1000
         t = plan.timing
         logger.info(

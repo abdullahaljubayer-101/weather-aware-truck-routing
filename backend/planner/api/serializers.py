@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from rest_framework import serializers
 
 from planner.services.checkpoints import ALLOWED_SPACINGS_MI
+from planner.services.timezones import is_valid_zone
 
 if TYPE_CHECKING:  # dev-only stubs package; annotations are not evaluated at runtime
     from django_stubs_ext import StrOrPromise
@@ -59,12 +60,19 @@ class AwareDateTimeField(serializers.Field[datetime, str, str, Any]):
         return value.isoformat()
 
 
+class PointQuerySerializer(serializers.Serializer[dict[str, Any]]):
+    lat = serializers.FloatField(min_value=US_LAT[0], max_value=US_LAT[1])
+    lon = serializers.FloatField(min_value=US_LON[0], max_value=US_LON[1])
+
+
 class PlanRequestSerializer(serializers.Serializer[dict[str, Any]]):
     origin = PlaceSerializer()
     destination = PlaceSerializer()
     departure_time = AwareDateTimeField()
     load_weight_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
     checkpoint_spacing_mi = serializers.ChoiceField(choices=list(ALLOWED_SPACINGS_MI))
+    # Display only: the zone the app shows trip times in (the origin's, from /api/timezone).
+    timezone = serializers.CharField(max_length=64, required=False, default="UTC")
 
     def __init__(self, *args: Any, now: datetime | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -77,6 +85,11 @@ class PlanRequestSerializer(serializers.Serializer[dict[str, Any]]):
         if value > now + DEPARTURE_FUTURE_LIMIT:
             raise serializers.ValidationError("Departure must be within the next 7 days (forecast range).")
         return value.astimezone(UTC)
+
+    def validate_timezone(self, value: str) -> str:
+        if not is_valid_zone(value):
+            raise serializers.ValidationError("Unknown time zone. Use an IANA name such as America/Chicago.")
+        return value
 
     def validate_checkpoint_spacing_mi(self, value: Any) -> int:
         # ChoiceField accepts "25" as well as 25; the API contract is a number.

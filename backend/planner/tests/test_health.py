@@ -2,15 +2,10 @@ from django.test import Client, override_settings
 
 
 @override_settings(CONTACT_EMAIL="ops@example.com")
-def test_health_returns_ok_version_and_contact(client: Client) -> None:
+def test_health_says_only_that_the_server_is_up(client: Client) -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.1.0", "contact_email": "ops@example.com"}
-
-
-@override_settings(CONTACT_EMAIL="")
-def test_health_without_contact(client: Client) -> None:
-    assert client.get("/api/health").json()["contact_email"] is None
+    assert response.json() == {"status": "ok", "version": "0.1.0"}
 
 
 def test_wrong_method_uses_the_error_shape(client: Client) -> None:

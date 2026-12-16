@@ -8,6 +8,8 @@ export interface Place {
   label: string
   lat: number
   lon: number
+  /** IANA zone, when already known (example trips); otherwise looked up from /api/timezone. */
+  timezone?: string
 }
 
 export interface Conditions {
@@ -72,10 +74,13 @@ export interface PlanRequest {
   departure_time: string
   load_weight_lb: number
   checkpoint_spacing_mi: 10 | 25 | 50
+  /** Zone the trip's times are shown in: the origin's. */
+  timezone: string
 }
 
 export interface PlanResponse {
   departure_time: string
+  timezone: string
   load_weight_lb: number
   checkpoint_spacing_mi: number
   recommendation: { route_id: string; ranking: string[]; reason: string; safe_route_exists: boolean }

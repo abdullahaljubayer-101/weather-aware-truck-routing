@@ -201,7 +201,9 @@ export default function MapView({ plan, selectedId, onSelectRoute, focus, hour, 
     popupRef.current?.remove()
     popupRef.current = new Popup({ maxWidth: '300px', focusAfterOpen: false })
       .setLngLat([cp.lon, cp.lat])
-      .setDOMContent(checkpointPopup(route, cp, planRef.current?.load_weight_lb ?? 0))
+      .setDOMContent(
+        checkpointPopup(route, cp, planRef.current?.load_weight_lb ?? 0, planRef.current?.timezone ?? 'UTC'),
+      )
       .addTo(map)
   }
 

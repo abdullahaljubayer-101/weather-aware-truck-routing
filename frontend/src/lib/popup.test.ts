@@ -9,10 +9,10 @@ describe('checkpoint popup', () => {
       factor_levels: { wind: 'high', rain: 'low', snow: 'low', load_rule: 'severe' },
       causes: ['load'],
     })
-    const node = checkpointPopup(makeRoute('r1', 'Route A'), cp, 45000)
+    const node = checkpointPopup(makeRoute('r1', 'Route A'), cp, 45000, 'America/Chicago')
     const text = node.textContent ?? ''
     expect(text).toContain('Route A · mile 50')
-    expect(text).toContain('ETA ')
+    expect(text).toMatch(/ETA \w{3}, \d+:\d{2} [AP]M CST/)
     expect(text).toContain('38 mph (gusts 51)')
     expect(text).toContain('High')
     expect(text).toContain('45,000 lb in this wind')
@@ -21,7 +21,9 @@ describe('checkpoint popup', () => {
 
   it('says when there is no forecast', () => {
     const cp = makeCheckpoint(0, 0, 'unknown', { conditions: null, causes: [] })
-    expect(checkpointPopup(makeRoute('r1', 'Route A'), cp, 0).textContent).toContain('No forecast')
+    expect(checkpointPopup(makeRoute('r1', 'Route A'), cp, 0, 'America/Chicago').textContent).toContain(
+      'No forecast',
+    )
   })
 
   it('never interprets text as HTML', () => {
@@ -29,6 +31,7 @@ describe('checkpoint popup', () => {
       makeRoute('r1', '<img src=x onerror=alert(1)>'),
       makeCheckpoint(0, 0, 'low'),
       0,
+      'UTC',
     )
     expect(node.querySelector('img')).toBeNull()
   })

@@ -12,9 +12,7 @@ const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.
 
 function stubApi(plan: (init?: RequestInit) => Promise<Response>) {
   const fetchMock = vi.fn((url: string, init?: RequestInit) =>
-    url.endsWith('/api/health')
-      ? json({ status: 'ok', version: '0.1.0', contact_email: 'ops@example.com' })
-      : plan(init),
+    url.endsWith('/api/health') ? json({ status: 'ok', version: '0.1.0' }) : plan(init),
   )
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -29,7 +27,10 @@ describe('App', () => {
   it('plans a trip and shows the recommendation, ranked routes and checkpoints', async () => {
     const fetchMock = stubApi(() => json(makePlan()))
     render(<App />)
-    expect(await screen.findByRole('link', { name: 'ops@example.com' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'ops@example.com' })).toHaveAttribute(
+      'href',
+      'mailto:ops@example.com',
+    )
     await planExample()
 
     const rec = await screen.findByText('Fewest Severe miles: 0 mi vs 8 mi on Route A.')

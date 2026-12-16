@@ -137,6 +137,11 @@ input {
   border-color: #dc2626;
 }
 
+.field-hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .field-error {
   color: #b91c1c;
   font-size: 0.85rem;

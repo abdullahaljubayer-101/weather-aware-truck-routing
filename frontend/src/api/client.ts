@@ -61,7 +61,6 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 export interface HealthResponse {
   status: 'ok'
   version: string
-  contact_email: string | null
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
@@ -71,6 +70,11 @@ export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
 export async function searchPlaces(query: string, signal?: AbortSignal): Promise<Place[]> {
   const body = await apiFetch<{ results: Place[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal })
   return body.results
+}
+
+export async function getTimezone(lat: number, lon: number, signal?: AbortSignal): Promise<string> {
+  const body = await apiFetch<{ timezone: string }>(`/api/timezone?lat=${lat}&lon=${lon}`, { signal })
+  return body.timezone
 }
 
 export function planTrip(request: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {

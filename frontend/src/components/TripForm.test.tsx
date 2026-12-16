@@ -1,6 +1,13 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TripForm } from './TripForm'
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }))
 
 describe('TripForm', () => {
   it('explains every missing field instead of submitting', () => {
@@ -52,5 +59,100 @@ describe('TripForm', () => {
   it('disables the button while planning', () => {
     render(<TripForm busy serverErrors={{}} onSubmit={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Planning…' })).toBeDisabled()
+  })
+})
+
+describe('TripForm time zone', () => {
+  it("reads the departure in the origin's local time and says so", () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'))
+    const onSubmit = vi.fn()
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Dallas → Denver' }))
+    expect(screen.getByText('(Central Time)')).toBeInTheDocument()
+    // The suggested departure is the next whole hour on Dallas clocks (10:00 UTC = 4:00 AM CST).
+    expect(screen.getByLabelText(/Departure/)).toHaveValue('2026-12-16T05:00')
+    fireEvent.change(screen.getByLabelText(/Departure/), { target: { value: '2026-12-17T08:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
+    return waitFor(() => {
+      const request = onSubmit.mock.calls[0]![0]
+      expect(request.departure_time).toBe('2026-12-17T14:00:00.000Z') // 8:00 AM CST
+      expect(request.timezone).toBe('America/Chicago')
+    })
+  })
+
+  it('looks up the zone of a searched place and waits for it before submitting', async () => {
+    vi.useFakeTimers()
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        url.includes('/api/geocode')
+          ? json({ results: [{ label: 'Phoenix, Arizona', lat: 33.4484, lon: -112.074 }] })
+          : new Promise<Response>((r) => (answer = r)),
+      ),
+    )
+    const onSubmit = vi.fn()
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Dallas → Denver' }))
+    const from = screen.getByRole('combobox', { name: 'From' })
+    fireEvent.focus(from)
+    fireEvent.change(from, { target: { value: 'Phoenix' } })
+    await act(() => vi.advanceTimersByTimeAsync(350))
+    fireEvent.keyDown(from, { key: 'Enter' })
+    expect(screen.getByText(/finding the starting place/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    expect(onSubmit).not.toHaveBeenCalled() // waiting for the zone
+    await act(async () => answer(new Response(JSON.stringify({ timezone: 'America/Phoenix' }))))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({
+      timezone: 'America/Phoenix',
+      origin: { label: 'Phoenix, Arizona' },
+    })
+    expect(screen.getByText('(Mountain Standard Time)')).toBeInTheDocument() // Arizona: no DST
+  })
+
+  it("falls back to the viewer's zone, and says so, when the lookup fails", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        url.includes('/api/geocode')
+          ? json({ results: [{ label: 'Phoenix, Arizona', lat: 33.4484, lon: -112.074 }] })
+          : json({ error: { code: 'upstream_unavailable', message: 'down' } }, 503),
+      ),
+    )
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={vi.fn()} />)
+    const from = screen.getByRole('combobox', { name: 'From' })
+    fireEvent.focus(from)
+    fireEvent.change(from, { target: { value: 'Phoenix' } })
+    await act(() => vi.advanceTimersByTimeAsync(350))
+    fireEvent.keyDown(from, { key: 'Enter' })
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    expect(screen.getByText(/Could not get the starting place/)).toBeInTheDocument()
+    expect(screen.getByText(/\(your time, /)).toBeInTheDocument()
+  })
+
+  it('refuses a trip that starts and ends in the same place', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => json({ results: [{ label: 'Dallas, Texas', lat: 32.7767, lon: -96.797 }] })),
+    )
+    const onSubmit = vi.fn()
+    render(<TripForm busy={false} serverErrors={{}} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Dallas → Denver' }))
+    const to = screen.getByRole('combobox', { name: 'To' })
+    fireEvent.focus(to)
+    fireEvent.change(to, { target: { value: 'Dallas' } })
+    await act(() => vi.advanceTimersByTimeAsync(350))
+    fireEvent.keyDown(to, { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan routes' }))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    expect(screen.getByText('Choose a destination different from the starting place.')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 })

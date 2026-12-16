@@ -1,5 +1,5 @@
 import type { Checkpoint, PlanResponse, PlannedRoute } from '../api/types'
-import { formatClock, formatDuration, formatMiles } from '../lib/format'
+import { formatClock, formatDuration, formatMiles, zoneLabel } from '../lib/format'
 import { describeCauses, levelStyle } from '../lib/risk'
 import { RiskBar } from './RiskBar'
 
@@ -36,6 +36,11 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
         <p>{rec.reason}</p>
       </div>
 
+      <p className="muted small">
+        Times are in {zoneLabel(plan.timezone)}, the origin&apos;s local time. Departure{' '}
+        {formatClock(plan.departure_time, plan.timezone)}.
+      </p>
+
       {plan.warnings.length > 0 && (
         <ul className="warnings" aria-label="Warnings">
           {plan.warnings.map((w) => (
@@ -66,7 +71,7 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
                 <span className="route-stats">
                   <span>{formatMiles(route.distance_mi)}</span>
                   <span>{formatDuration(route.duration_s)}</span>
-                  <span>Arrive {formatClock(route.arrival_time)}</span>
+                  <span>Arrive {formatClock(route.arrival_time, plan.timezone)}</span>
                 </span>
                 <RiskBar summary={s} total={route.distance_mi} />
                 <span className="route-risk">
@@ -104,7 +109,7 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
           <thead>
             <tr>
               <th scope="col">Mile</th>
-              <th scope="col">ETA</th>
+              <th scope="col">ETA ({zoneLabel(plan.timezone)})</th>
               <th scope="col">Risk</th>
               <th scope="col">Wind / rain / snow</th>
             </tr>
@@ -117,7 +122,7 @@ export function RoutePanel({ plan, selectedId, onSelect, onFocusCheckpoint }: Pr
                     {Math.round(cp.mile)}
                   </button>
                 </td>
-                <td>{formatClock(cp.eta)}</td>
+                <td>{formatClock(cp.eta, plan.timezone, false)}</td>
                 <td>
                   <LevelBadge level={cp.level} />
                   {cp.causes.length > 0 && cp.level !== 'low' && (

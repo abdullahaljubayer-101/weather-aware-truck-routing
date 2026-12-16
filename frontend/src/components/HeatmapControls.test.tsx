@@ -24,6 +24,7 @@ function Harness({ onHour = () => {} }: { onHour?: (h: number) => void }) {
       visible={visible}
       onVisible={setVisible}
       truckNote="Route A: truck at mile 12 of 20 mi."
+      zone="America/Chicago"
     />
   )
 }

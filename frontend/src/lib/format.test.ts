@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, formatMiles, fromLocalInputValue, nextWholeHour, toLocalInputValue } from './format'
+import {
+  formatClock,
+  formatDuration,
+  formatMiles,
+  fromZonedInputValue,
+  nextWholeHour,
+  toZonedInputValue,
+  zoneLabel,
+} from './format'
 
 describe('format', () => {
   it.each([
@@ -15,19 +23,52 @@ describe('format', () => {
     expect(formatMiles(2.46)).toBe('2.5 mi')
   })
 
-  it('round-trips the datetime-local value in the browser time zone', () => {
-    const d = new Date(2026, 11, 16, 14, 30)
-    expect(toLocalInputValue(d)).toBe('2026-12-16T14:30')
-    expect(fromLocalInputValue('2026-12-16T14:30')?.getTime()).toBe(d.getTime())
+  it('rounds up to the next whole hour', () => {
+    expect(nextWholeHour(new Date('2026-12-16T14:05:00Z')).toISOString()).toBe('2026-12-16T15:00:00.000Z')
+  })
+})
+
+describe('trip time zone', () => {
+  it('shows moments in the trip zone with its abbreviation', () => {
+    expect(formatClock('2026-12-17T12:53:00Z', 'America/Chicago')).toBe('Thu, 6:53 AM CST')
+    expect(formatClock('2026-07-01T15:00:00Z', 'America/Phoenix')).toBe('Wed, 8:00 AM MST') // no DST
+    expect(formatClock('2026-07-01T15:00:00Z', 'America/Denver')).toBe('Wed, 9:00 AM MDT')
+    expect(formatClock('2026-12-17T12:53:00Z', 'America/Chicago', false)).toBe('Thu 6:53 AM')
+  })
+
+  it('names zones the way people say them', () => {
+    expect(zoneLabel('America/Chicago')).toBe('Central Time')
+    expect(zoneLabel('America/Kentucky/Louisville')).toBe('Eastern Time')
+  })
+
+  it.each([
+    ['2026-12-16T08:00', 'America/Chicago', '2026-12-16T14:00:00.000Z'],
+    ['2026-07-01T08:00', 'America/Chicago', '2026-07-01T13:00:00.000Z'], // CDT
+    ['2026-07-01T08:00', 'America/Phoenix', '2026-07-01T15:00:00.000Z'],
+    ['2026-12-31T23:30', 'Pacific/Honolulu', '2027-01-01T09:30:00.000Z'],
+    ['2026-03-08T01:30', 'America/Chicago', '2026-03-08T07:30:00.000Z'], // just before spring forward
+    ['2026-03-08T03:30', 'America/Chicago', '2026-03-08T08:30:00.000Z'], // just after
+  ])('reads %s in %s as %s', (value, zone, iso) => {
+    expect(fromZonedInputValue(value, zone)?.toISOString()).toBe(iso)
+    expect(toZonedInputValue(new Date(iso), zone)).toBe(value)
+  })
+
+  it('moves a time skipped by the spring-forward jump one hour later', () => {
+    // 02:30 does not exist in Chicago on 8 Mar 2026; clocks read 03:30 CDT.
+    expect(fromZonedInputValue('2026-03-08T02:30', 'America/Chicago')?.toISOString()).toBe(
+      '2026-03-08T08:30:00.000Z',
+    )
+  })
+
+  it('takes the first 1:30 AM on the fall-back night', () => {
+    // 1:30 happens twice in Chicago on 1 Nov 2026 (CDT, then CST); a planner means the first.
+    expect(fromZonedInputValue('2026-11-01T01:30', 'America/Chicago')?.toISOString()).toBe(
+      '2026-11-01T06:30:00.000Z',
+    )
   })
 
   it('rejects empty or malformed picker values', () => {
-    expect(fromLocalInputValue('')).toBeNull()
-    expect(fromLocalInputValue('2026-12-16')).toBeNull()
-  })
-
-  it('rounds up to the next whole hour', () => {
-    const d = nextWholeHour(new Date(2026, 11, 16, 14, 5))
-    expect([d.getHours(), d.getMinutes()]).toEqual([15, 0])
+    expect(fromZonedInputValue('', 'America/Chicago')).toBeNull()
+    expect(fromZonedInputValue('2026-12-16', 'America/Chicago')).toBeNull()
   })
 })

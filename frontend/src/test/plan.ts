@@ -51,6 +51,7 @@ export function makeRoute(id: string, label: string, over: Partial<PlannedRoute>
 export function makePlan(over: Partial<PlanResponse> = {}): PlanResponse {
   return {
     departure_time: '2026-12-16T15:00:00Z',
+    timezone: 'America/Chicago',
     load_weight_lb: 45000,
     checkpoint_spacing_mi: 10,
     recommendation: {

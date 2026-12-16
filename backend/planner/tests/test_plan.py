@@ -279,3 +279,16 @@ def test_plan_responses_are_gzipped(client: Client) -> None:
     )
     assert response.status_code == 200
     assert response.headers["Content-Encoding"] == "gzip"
+
+
+@respx.mock
+def test_plan_echoes_the_display_time_zone(client: Client) -> None:
+    mock_providers()
+    assert post(client, body(timezone="America/Chicago")).json()["timezone"] == "America/Chicago"
+    assert post(client, body()).json()["timezone"] == "UTC"
+
+
+def test_plan_rejects_an_unknown_time_zone(client: Client) -> None:
+    response = post(client, body(timezone="Central"))
+    assert response.status_code == 400
+    assert "timezone" in response.json()["error"]["fields"]

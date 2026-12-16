@@ -26,7 +26,12 @@ function factorRow(name: string, value: string, level: RiskKey | null): HTMLElem
 }
 
 /** Popup body for one checkpoint, built with textContent only (no HTML injection). */
-export function checkpointPopup(route: PlannedRoute, cp: Checkpoint, loadLb: number): HTMLElement {
+export function checkpointPopup(
+  route: PlannedRoute,
+  cp: Checkpoint,
+  loadLb: number,
+  zone: string,
+): HTMLElement {
   const root = el('div', 'popup')
   const style = levelStyle(cp.level)
   const title = el('div', 'popup-title')
@@ -36,7 +41,7 @@ export function checkpointPopup(route: PlannedRoute, cp: Checkpoint, loadLb: num
   badge.style.color = style.ink
   title.append(badge)
   root.append(title)
-  root.append(el('div', 'popup-eta', `ETA ${formatClock(cp.eta)}`))
+  root.append(el('div', 'popup-eta', `ETA ${formatClock(cp.eta, zone)}`))
 
   const w = cp.conditions
   if (!w) {

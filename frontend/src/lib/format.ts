@@ -5,6 +5,7 @@ export function formatDuration(seconds: number): string {
   const h = Math.floor(totalMinutes / 60)
   const m = totalMinutes % 60
   if (h === 0) return `${m} min`
+  if (m === 0) return `${h} h`
   return `${h} h ${String(m).padStart(2, '0')} min`
 }
 

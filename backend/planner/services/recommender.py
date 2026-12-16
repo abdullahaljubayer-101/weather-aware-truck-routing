@@ -96,7 +96,9 @@ def _mi(value: float) -> str:
 def format_duration(seconds: float) -> str:
     minutes = round(seconds / 60)
     hours, mins = divmod(minutes, 60)
-    return f"{hours} h {mins:02d} min" if hours else f"{mins} min"
+    if not hours:
+        return f"{mins} min"
+    return f"{hours} h" if mins == 0 else f"{hours} h {mins:02d} min"
 
 
 def _reason(best: Candidate, runner_up: Candidate) -> str:

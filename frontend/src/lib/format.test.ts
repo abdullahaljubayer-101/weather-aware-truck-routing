@@ -12,7 +12,9 @@ import {
 describe('format', () => {
   it.each([
     [59, '1 min'],
-    [3600, '1 h 00 min'],
+    [3600, '1 h'],
+    [36_000, '10 h'],
+    [3660, '1 h 01 min'],
     [23160, '6 h 26 min'],
     [179_340, '49 h 49 min'],
   ])('formats %i s as %s', (s, text) => expect(formatDuration(s)).toBe(text))

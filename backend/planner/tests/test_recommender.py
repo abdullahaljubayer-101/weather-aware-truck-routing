@@ -83,7 +83,7 @@ def test_then_shortest_travel_time() -> None:
     rec = recommend([a, b])
     assert rec.route_id == "b"
     assert rec.reason == (
-        "Weather risk is equal, so the shortest travel time wins: 6 h 00 min vs 6 h 30 min on Route A."
+        "Weather risk is equal, so the shortest travel time wins: 6 h vs 6 h 30 min on Route A."
     )
 
 
@@ -139,7 +139,8 @@ def test_no_routes_is_an_error() -> None:
 
 
 @pytest.mark.parametrize(
-    ("seconds", "text"), [(59 * 60, "59 min"), (3600, "1 h 00 min"), (6 * 3600 + 29 * 60 + 40, "6 h 30 min")]
+    ("seconds", "text"),
+    [(59 * 60, "59 min"), (3600, "1 h"), (36_000, "10 h"), (6 * 3600 + 29 * 60 + 40, "6 h 30 min")],
 )
 def test_format_duration(seconds: float, text: str) -> None:
     assert format_duration(seconds) == text

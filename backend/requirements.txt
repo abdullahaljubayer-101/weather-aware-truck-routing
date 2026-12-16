@@ -1,0 +1,7 @@
+# Runtime dependencies (pinned). Install: pip install -r requirements.txt
+Django==6.1.4
+djangorestframework==3.18.3
+django-cors-headers==4.9.0
+httpx==0.29.0
+python-dotenv==1.2.4
+gunicorn==27.0.1

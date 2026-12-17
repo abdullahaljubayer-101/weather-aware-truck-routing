@@ -4,10 +4,29 @@
 
 Plan a truck trip in the US and see which of three routes is safest, based on the forecast at the time the truck actually reaches each part of the road.
 
-🔗 **Live app:** https://weather-aware-truck-routing-eight-swart.vercel.app
+🔗 **Live app:** https://weather-truck-routes.vercel.app (the first address, https://weather-aware-truck-routing-eight-swart.vercel.app, still works)
 🎥 **Video walkthrough:** _link coming soon_
 
 Built with React + TypeScript + MapLibre on the frontend and Django + Django REST framework on the backend, hosted as one Vercel project.
+
+![A real plan from Miami to Orlando: three routes coloured by risk, the weather heatmap, and Route B via I-95 recommended because it has no Severe miles](docs/screenshots/plan-desktop.png)
+
+<sub>Miami → Orlando, leaving Thu 17 Dec 2026 at 7:00 AM EST, planned on the live site with the real forecast (heavy showers on Florida's east coast that morning). Screenshots are unedited.</sub>
+
+### 🎚️ The forecast slider
+
+Moving the slider repaints the heatmap for that hour and moves the truck to where it will be. Here it goes from departure to +12 h in one-hour steps:
+
+![The slider moving from departure to +12 hours: the rain bands move across Florida and the truck drives up I-95 to Orlando](docs/screenshots/slider.gif)
+
+<details>
+<summary>📱 More screenshots: the heatmap at +5 h, and the phone layout</summary>
+
+![The same trip with the slider at +5 hours: the rain has moved south to the Palm Beach area and the truck has arrived in Orlando](docs/screenshots/heatmap-slider.png)
+
+<img src="docs/screenshots/plan-phone.png" alt="Phone: the map with the three routes on top, the slider and the trip form below" width="320"> <img src="docs/screenshots/why-phone.png" alt="Phone: the recommendation with the table showing why Route B won, and the route cards" width="320">
+
+</details>
 
 ---
 
@@ -19,9 +38,16 @@ Built with React + TypeScript + MapLibre on the frontend and Django + Django RES
 4. Each checkpoint gets a risk level using the rules below, then the routes are **ranked** and one is **recommended**, with the reason in plain words (for example "Fewest Severe miles: 0 mi vs 10 mi on Route B").
 5. The map shows the three routes coloured by risk, clickable checkpoints with ETA and conditions, and a **weather heatmap** around the routes with a **0 to 48 hour slider**. As you move the slider, a truck marker moves along the selected route to where it would be at that hour.
 
-All times are shown in the **start location's time zone** (for example "Arrive Wed, 6:53 PM CST").
+More things it does:
 
-Three example trips are one click away: Chicago → Minneapolis, Dallas → Denver and Albany → Portland, ME. They only fill in the places. The departure time is yours to set and all weather is the live forecast.
+- 🛑 **Driver rest breaks (US hours of service), on by default.** A 30 minute break after 8 hours of driving and 10 hours off after 11 hours. The stops push back every later ETA, so the weather is checked for the hour the truck really gets there. Stops show on the map and in the checkpoint table. Team drivers can switch it off.
+- 🧮 **Why the winner won.** Under the recommendation, a small table compares the routes rule by rule and marks the rule that decided it.
+- 🔗 **Shareable link.** After each plan the address bar holds the trip, and "Copy link to this trip" copies it. Opening the link plans the same trip again with the latest forecast. If its departure has already passed, it fills in the next hour and asks you to plan.
+- 🖱️ **Table and map are linked.** Pointing at a checkpoint row rings its dot on the map, and pointing at a dot highlights its row.
+- 🕒 **Time zones.** All times are in the **start location's time zone** (for example "Arrive Thu, 10:51 AM EST"). When the destination keeps a different clock, the arrival is also shown in its local time.
+- 🧯 **Clear messages when things go wrong:** no road between the places (an island or overseas), a ferry on the route, a trip shorter than the check spacing, only one sensible route, or a service that is slow, down or rate-limited. If the place search (Photon) doesn't answer, a backup search (Open-Meteo) takes over.
+
+The first screen explains the app in three steps. Two example trips are one click away: Chicago → Minneapolis and Dallas → Denver. They plan at the next whole hour with the live forecast.
 
 ## 🧭 Risk rules
 
@@ -65,7 +91,7 @@ Every edge case and the reason behind each choice is in [docs/DECISIONS.md](docs
 Browser (React)  ──  /api/plan  ──▶  Django on Vercel (fra1)
                                       ├─ routes:   Valhalla truck router (OSRM as backup)
                                       ├─ weather:  Open-Meteo hourly forecast
-                                      ├─ places:   Photon search (US only)
+                                      ├─ places:   Photon search, Open-Meteo as backup (US only)
                                       └─ risk, ranking, heatmap: our own code
 ```
 
@@ -76,6 +102,7 @@ Browser (React)  ──  /api/plan  ──▶  Django on Vercel (fra1)
   - If Valhalla fails, or the trip is longer than its limit (about 930 miles in a straight line), it falls back to the OSRM car router and tells you so.
   - Routing has a time budget, so a slow router can't push a request past the 60 second limit.
 - `checkpoints.py`: places checkpoints every N miles and gives each one an ETA from the router's own drive times.
+- `hos.py`: the hours-of-service rest stops, which push back every ETA after them.
 - `weather.py`: one batched Open-Meteo request for all checkpoints and heatmap points, converted to mph and inches.
 - `risk.py`: the table and load rules above. `recommender.py`: the ranking and the reason text.
 - `heatmap.py`: a grid of points within about 30 km of the routes, with a risk level for every hour from 0 to 48.
@@ -84,8 +111,9 @@ Browser (React)  ──  /api/plan  ──▶  Django on Vercel (fra1)
 **Frontend** (`frontend/src/`):
 
 - The map is MapLibre GL with the free OpenFreeMap basemap. It loads lazily, so the form appears straight away.
-- All 49 forecast hours arrive in one response. Moving the slider only changes which hour the map colours by: no network call and no redraw of the data. On the hosted site it holds 60 fps while scrubbing.
-- Keyboard and screen-reader friendly: the place search is a proper combobox, the slider reads out the clock time, and axe finds no issues.
+- All 49 forecast hours arrive in one response. The heatmap is one smooth image (each pixel blends its four nearest grid points), and the pixel layout is worked out once per plan. Moving the slider only repaints the colours for the new hour (about 1 ms for a 300-point grid): no network call.
+- Keyboard and screen-reader friendly: the place search is a proper combobox, the slider reads out the clock time, and axe finds no issues on the empty page or with a full plan.
+- Works on phones (checked at 375 and 768 px wide) and on slow connections: on a 400 kbit/s link the form is usable after about 2 s, and the map loads after it.
 
 **Speed (live, measured from Bangladesh):**
 
@@ -143,16 +171,17 @@ The backend tests mock every provider. To call the real ones, run `.venv/bin/pyt
 - **48 hour forecast window on the map.**
   - The heatmap and slider cover 48 hours from departure.
   - Checkpoint forecasts work for departures up to 7 days ahead, but forecasts that far out are less reliable.
-- **Continuous driving.** ETAs assume the truck drives without rest breaks.
+- **Simple rest-break model.** The driver starts rested, and loading and other on-duty time are not counted, so the 14 hour window and the weekly limits never come into play. Stops are placed exactly where the 8 or 11 hour mark falls, not at the nearest truck stop.
 - **Long trips use a car router.** Trips over about 930 miles in a straight line use OSRM's car profile, so drive times may be optimistic. The app shows a warning when that happens.
 - **Free public services.**
   - Valhalla, OSRM and Photon are free public servers with no uptime promise. Open-Meteo's free plan is for non-commercial use.
-  - When a service is slow or down, the app says so and offers to try again.
+  - When a service is slow or down, the app says so and offers to try again. Place search has a backup; routing falls back from Valhalla to OSRM.
+  - Ferry crossings use the router's time estimate, without sailing schedules or waiting time.
 - **US only**, in miles, inches and pounds.
 
 ## 🛣️ Next steps
 
-- **Rest-break toggle (hours of service):** an "Include HOS breaks" switch that adds a 30 minute break after 8 hours of driving and 10 hours off after 11 hours. The ETA code already takes a pluggable break rule, so this only needs the rule, the switch and the tests.
+- Place rest stops at real truck stops near the 8 and 11 hour marks, and count on-duty time (loading, the 14 hour window).
 - A shared cache (Vercel Runtime Cache) and one shared upstream call for identical requests, if traffic grows.
 - My own routing server instead of the free public one, to drop the 1 request per second limit and the 930 mile limit.
 

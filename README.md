@@ -6,9 +6,17 @@ Plan a truck trip in the US and see which of three routes is safest, based on th
 
 🔗 **Live app:** https://weather-truck-routes.vercel.app
 
-🎥 **Video walkthrough:** _link coming soon_
+🎥 **Video walkthrough:** [watch on Google Drive](https://drive.google.com/file/d/1cSi9UMm1H5TRRqinpV2T0pASOBaGool9/view?usp=sharing)
 
-Built with React + TypeScript + MapLibre on the frontend and Django + Django REST framework on the backend, hosted as one Vercel project.
+### 🧰 Built with
+
+| | |
+|---|---|
+| **Frontend** | ![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB) ![TypeScript](https://img.shields.io/badge/TypeScript_7-3178C6?logo=typescript&logoColor=white) ![Vite](https://img.shields.io/badge/Vite_8-646CFF?logo=vite&logoColor=white) ![MapLibre GL](https://img.shields.io/badge/MapLibre_GL_6-396CB2?logo=maplibre&logoColor=white) |
+| **Backend** | ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![Django](https://img.shields.io/badge/Django_6.1-092E20?logo=django&logoColor=white) ![Django REST framework](https://img.shields.io/badge/Django_REST_framework_3.18-A30000?logo=django&logoColor=white) |
+| **Data** | ![Valhalla](https://img.shields.io/badge/Valhalla_truck_routing-2E7D32) ![OSRM](https://img.shields.io/badge/OSRM_backup-5C6BC0) ![Open-Meteo](https://img.shields.io/badge/Open--Meteo_forecast-F57C00) ![Photon](https://img.shields.io/badge/Photon_place_search-00897B) ![OpenFreeMap](https://img.shields.io/badge/OpenFreeMap_tiles-607D8B?logo=openstreetmap&logoColor=white) |
+| **Quality** | ![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white) ![Vitest](https://img.shields.io/badge/Vitest-6E9F18?logo=vitest&logoColor=white) ![mypy strict](https://img.shields.io/badge/mypy-strict-2A6DB2) ![Ruff](https://img.shields.io/badge/Ruff-D7FF64?logo=ruff&logoColor=black) ![oxlint](https://img.shields.io/badge/oxlint-1F2937) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white) |
+| **Hosting** | ![Vercel](https://img.shields.io/badge/Vercel-one_project,_Frankfurt-000000?logo=vercel&logoColor=white) |
 
 ![A real plan from Miami to Orlando: three routes coloured by risk, the weather heatmap, and Route B via I-95 recommended because it has no Severe miles](docs/screenshots/plan-desktop.png)
 

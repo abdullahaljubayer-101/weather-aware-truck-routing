@@ -4,7 +4,8 @@
 
 Plan a truck trip in the US and see which of three routes is safest, based on the forecast at the time the truck actually reaches each part of the road.
 
-🔗 **Live app:** https://weather-truck-routes.vercel.app (the first address, https://weather-aware-truck-routing-eight-swart.vercel.app, still works)
+🔗 **Live app:** https://weather-truck-routes.vercel.app
+
 🎥 **Video walkthrough:** _link coming soon_
 
 Built with React + TypeScript + MapLibre on the frontend and Django + Django REST framework on the backend, hosted as one Vercel project.
